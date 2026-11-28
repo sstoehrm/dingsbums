@@ -22,6 +22,7 @@
    :counter (icon [:rect {:x 4 :y 4 :width 16 :height 16 :rx 2}] [:path {:d "M10 8v8M14 8v8M8 10.5h8M8 13.5h8"}])
    :scale-x (icon [:path {:d "M3 17h18"}] [:path {:d "M3 14v6M12 15v4M21 14v6"}] [:circle {:cx 15 :cy 9 :r 2}])
    :scale-xy (icon [:path {:d "M5 3v16h16"}] [:circle {:cx 14 :cy 10 :r 2}])
+   :timer (icon [:circle {:cx 12 :cy 13 :r 8}] [:path {:d "M12 13V9"}] [:path {:d "M10 2h4"}])
    :top (icon [:rect {:x 6 :y 9 :width 12 :height 11 :rx 1}] [:path {:d "M8 4h8"}])
    :bottom (icon [:rect {:x 6 :y 4 :width 12 :height 11 :rx 1}] [:path {:d "M8 20h8"}])
    :left (icon [:rect {:x 9 :y 6 :width 11 :height 12 :rx 1}] [:path {:d "M4 8v8"}])
@@ -192,7 +193,8 @@
                         [:sticky "Sticky note"] [:connection "Connection"] [:dot "Dot"]
                         [:counter "Counting box" "): counts the dots in it"]
                         [:scale-x "Scale" "): the average x of the dots on it"]
-                        [:scale-xy "Two-axis scale" "): the average x and y of the dots on it"]]
+                        [:scale-xy "Two-axis scale" "): the average x and y of the dots on it"]
+                        [:timer "Timer" "): a countdown everyone sees"]]
         :let [key (events/tool-keys k)]]
     [k (str label " (" key (or more ")")) key]))
 
@@ -238,6 +240,31 @@
   "The CSS background for a set of colours: the one colour, mixed-fill, or none."
   [cs none]
   (cond (< 1 (count cs)) mixed-fill (first cs) (first cs) :else none))
+
+(def ^:private timer-keydown
+  (fn [^js e]
+    (case (.-key e)
+      "Escape" (do (.preventDefault e) (dispatch [:timer/cancel]) (.blur (.-target e)))
+      "Enter" (.blur (.-target e))
+      nil)))
+
+;; its own component, so only a selected timer follows the clock
+(defc timer-controls [] [sel [:selection] objects [:objects] now [:now] draft [:timer-draft]
+                         o (when (= 1 (count sel)) (get objects (first sel)))
+                         timer (when (= :timer (:kind o)) o)
+                         id (:id timer)
+                         state (when timer (model/timer-state timer now))]
+  [:span.timer {:hidden (nil? timer)}
+   [:input.timer-time {:value (if (and draft (= id (:id draft))) (:text draft) (model/clock-text (:duration timer 0)))
+                       :aria-label "Time: minutes, m:ss or h:mm:ss" :title "Time: minutes, m:ss or h:mm:ss"
+                       :disabled (or (= :running state) (boolean (:locked? timer)))
+                       :on-input (fn [^js e] (dispatch [:timer/input id (.. e -target -value)]))
+                       :on-change (fn [_] (dispatch [:timer/set id]))
+                       :on-keydown timer-keydown}]
+   (if (= :running state)
+     [:button {:on-click (fn [_] (dispatch [:timer/stop id (js/Date.now)]))} "Stop"]
+     [:button {:on-click (fn [_] (dispatch [:timer/start id (js/Date.now)]))} "Start"])
+   [:button {:disabled (= :idle state) :on-click [:timer/reset id]} "Reset"]])
 
 ;; a menu needs about this much room above the toolbar, else it opens below
 (def ^:private menu-room 170)
@@ -285,6 +312,7 @@
    [:button.grip {:hidden (not movable?) :title "Move: drag" :aria-label "Move" :tabindex -1
                   :on-pointerdown board/grab!}
     (icons :grip)]
+   [timer-controls]
    [:span.menu {:hidden (empty? colors)}
     [:button.menu-button {:title "Fill" :class (when (= menu :fill) "active") :on-click [:selection/menu :fill]}
      [:span.dot {:style {:background (common-color fills "transparent")}}]]

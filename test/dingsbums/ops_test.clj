@@ -88,3 +88,14 @@
     (is (ops/valid-object? {:id "m" :kind :counter :side s}) s))
   (is (not (ops/valid-object? {:id "m" :kind :counter :side :middle})))
   (is (not (ops/valid-object? {:id "m" :kind :counter :side "top"}))))
+
+(deftest timers-are-objects
+  (is (ops/valid-object? {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :duration 300000}))
+  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :ends 1700000000000}) "running")
+  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :left 12345.5}) "paused")
+  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :left 0}))
+  (is (ops/valid-object? {:id "t" :kind :timer :duration ops/max-duration}))
+  (doseq [bad [0 -1 ##NaN ##Inf "300000" (inc ops/max-duration)]]
+    (is (not (ops/valid-object? {:id "t" :kind :timer :duration bad})) (pr-str bad)))
+  (doseq [k [:ends :left] bad [-1 ##NaN ##Inf ##-Inf "5"]]
+    (is (not (ops/valid-object? {:id "t" :kind :timer :duration 1000 k bad})) (pr-str k bad))))

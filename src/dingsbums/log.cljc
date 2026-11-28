@@ -11,13 +11,24 @@
 (def repeat-ms "A repeat of an object's last entry within this long is left out." 60000)
 
 (def actions #{:created :restored :edited :filled :coloured :locked :unlocked :grouped :ungrouped
-               :reordered :moved :resized :changed :deleted})
+               :reordered :moved :resized :changed :deleted
+               :timed :started :stopped :reset})
 
 (defn- changed? [old new ks] (some #(not= (get old %) (get new %)) ks))
 
 (defn- geometry [old new]
   (cond (changed? old new [:w :h]) [:resized]
         (changed? old new [:x :y]) [:moved]))
+
+(defn- timer-action
+  "What a change of old's timer state to new's was: a new time (which resets
+  it), a start, a pause or a reset; nil for none."
+  [old new]
+  (cond
+    (changed? old new [:duration]) :timed
+    (and (:ends new) (changed? old new [:ends])) :started
+    (and (:left new) (changed? old new [:left])) :stopped
+    (changed? old new [:ends :left]) :reset))
 
 (defn- upserted
   "What an upsert of new did to old (nil: it wasn't there)."
@@ -31,6 +42,7 @@
       (changed? old new [:locked?]) (conj (if (:locked? new) :locked :unlocked))
       (changed? old new [:group]) (conj (if (:group new) :grouped :ungrouped))
       (changed? old new [:z]) (conj :reordered)
+      (timer-action old new) (conj (timer-action old new))
       true (into (geometry old new))
       (changed? old new [:kind :shape :side :from :to :src]) (conj :changed))))
 

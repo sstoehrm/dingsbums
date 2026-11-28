@@ -19,18 +19,18 @@
    :camera {:x 0 :y 0 :zoom 1} :drag nil :editing nil :space? false :img-tick 0
    :viewport [1024 768] :theme nil :os-dark? false :hand? false :loading? false :sel-menu nil
    :name nil :naming nil :you nil :peers {} :cursor-sent ##-Inf :cursor-pending nil
-   :log {}})
+   :log {} :now 0 :timer-draft nil})
 
 (def ^:private board-reset
   (select-keys initial-db [:objects :history :selection :tool :camera :drag :editing :message :online? :loading?
-                           :naming :you :peers :log :sel-menu :cursor-sent :cursor-pending]))
+                           :naming :you :peers :log :sel-menu :cursor-sent :cursor-pending :timer-draft]))
 
 (def send-interval 33)
 (def hit-px 6)
 (def max-image-chars 15000000)
 (def remote-events #{:op/upsert :op/patch :op/delete :session/snapshot :session/missing
                      :presence/roster :presence/update :presence/left :log/all :log/add})
-(def creating-tools #{:text :frame :shape :sticky :dot :counter :scale-x :scale-xy})
+(def creating-tools #{:text :frame :shape :sticky :dot :counter :scale-x :scale-xy :timer})
 
 (reg-fx :tube/send (fn [evs] (run! tubes/send! evs)))
 (reg-fx :set-hash (fn [h] (set! (.-hash js/location) h)))
@@ -193,7 +193,8 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted"})
+   :changed "changed" :deleted "deleted" :timed "set the time" :started "started" :stopped "stopped"
+   :reset "reset"})
 
 (defn log-label [what] (log-labels what (name what)))
 
@@ -276,7 +277,7 @@
 (def tool-keys
   "The key that picks each tool, as the toolbar shows it."
   {:select "V" :text "T" :frame "F" :shape "S" :sticky "N" :connection "L"
-   :dot "D" :counter "C" :scale-x "X" :scale-xy "Y"})
+   :dot "D" :counter "C" :scale-x "X" :scale-xy "Y" :timer "M"})
 
 (defn tool-hint
   "What to do with the active tool, nil for Select."
@@ -291,6 +292,7 @@
       :counter (place "a box that counts the dots in it")
       :scale-x (place "a scale that averages its dots' x")
       :scale-xy (place "a scale that averages its dots' x and y")
+      :timer (place "a timer everyone sees")
       :shape (str "Click or drag on the board to place a " ({:rect "rectangle"} shape-kind (name shape-kind))
                   " · " k " for the next shape, Esc to cancel")
       :connection (str "Drag from one object to another to connect them · " k " or Esc to cancel")
@@ -701,7 +703,8 @@
     (first (remove (fn [d] (some #(on? d %) os)) (iterate #(+ % step) step)))))
 
 (defn paste-objects
-  "Pastes copied objects as new ones: fresh ids and groups, unlocked, on top,
+  "Pastes copied objects as new ones: fresh ids and groups, unlocked, timers
+  not running, on top,
   connections only between pasted objects. Beside the originals while they are
   in view (pasting again steps further), else in the middle of the view."
   [db os]
@@ -724,13 +727,51 @@
               z (model/next-z objects)
               copies (map-indexed
                       (fn [i o]
-                        (cond-> (-> o (dissoc :locked?) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i)))
+                        (cond-> (-> (apply dissoc o :locked? model/run-keys) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i)))
                           (:x o) (assoc :x (+ (:x o) dx) :y (+ (:y o) dy))
                           (:group o) (update :group fresh)
                           (:from o) (assoc :from (fresh (:from o)) :to (fresh (:to o)))))
                       (sort-by :z (concat shapes lines)))]
           (commit (assoc db :tool :select :selection (set (map :id copies)))
                   (into {} (map (juxt :id identity)) copies)))))))
+
+;; timers: their start, stop and reset go to everyone, but not into the undo
+;; history, which only sets their time back
+
+(defn- timer-run
+  "Applies f (obj now → obj) to timer id and sends it; nil when that changes nothing."
+  [db id f now]
+  (let [o (get-in db [:objects id])
+        o' (when (= :timer (:kind o)) (f o now))]
+    (when (and o' (not= o o'))
+      (with-ops (-> db (assoc-in [:objects id] o') (assoc :now now)) [[:op/upsert [o']]]))))
+
+(defn timer-start [db id now] (timer-run db id model/timer-start now))
+(defn timer-stop [db id now] (timer-run db id model/timer-stop now))
+(defn timer-reset [db id] (timer-run db id (fn [o _] (model/timer-reset o)) (:now db)))
+
+(defn timer-input [db id s] {:db (assoc db :timer-draft {:id id :text s})})
+(defn timer-cancel [db] {:db (assoc db :timer-draft nil)})
+
+(defn timer-set
+  "Sets timer id to the typed time, one undo step; a time that isn't one is dropped."
+  [db id]
+  (when-let [{:keys [text] :as draft} (:timer-draft db)]
+    (when (= id (:id draft))
+      (let [db (assoc db :timer-draft nil)]
+        (if-let [ms (model/parse-duration text)]
+          (commit db (model/duration-changes (:objects db) id ms))
+          {:db (assoc db :message "Type a time like 5, 4:30 or 1:00:00")})))))
+
+(defn clock-tick
+  "The time now, kept while a timer runs and only when one shows another
+  second: the board redraws for each."
+  [db now]
+  (let [was (:now db)]
+    (when (some (fn [o] (and (= :timer (:kind o)) (= :running (model/timer-state o was))
+                             (not= (model/clock-text (model/timer-left o was)) (model/clock-text (model/timer-left o now)))))
+                (vals (:objects db)))
+      {:db (assoc db :now now)})))
 
 ;; import
 
@@ -839,6 +880,13 @@
                 :paste/text paste-text
                 :paste/image paste-image
                 :paste/objects paste-objects
+                :timer/start timer-start
+                :timer/stop timer-stop
+                :timer/reset timer-reset
+                :timer/input timer-input
+                :timer/cancel timer-cancel
+                :timer/set timer-set
+                :clock/tick clock-tick
                 :import/file import-file
                 :import/done import-done
                 :import/failed import-failed}]

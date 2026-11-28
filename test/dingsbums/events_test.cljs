@@ -72,7 +72,7 @@
 
 (deftest tool-keys
   (doseq [[k tool] {"v" :select "t" :text "f" :frame "n" :sticky "l" :connection
-                    "d" :dot "c" :counter "x" :scale-x "y" :scale-xy}]
+                    "d" :dot "c" :counter "x" :scale-x "y" :scale-xy "m" :timer}]
     (is (= [:tool/select tool] (ev/key-action {:key k})) k))
   (is (= [:tool/select :text] (ev/key-action {:key "T"})) "caps lock")
   (is (= [:tool/select :text] (ev/key-action {:key "T" :shift? true})) "with shift too: the tooltips show capitals")
@@ -94,7 +94,7 @@
   (is (= "Click or drag on the board to place a star · S for the next shape, Esc to cancel" (ev/tool-hint :shape :star)))
   (is (= "Drag from one object to another to connect them · L or Esc to cancel" (ev/tool-hint :connection :rect)))
   (is (= "Click or drag on the board to place a dot · D or Esc to cancel" (ev/tool-hint :dot :rect)))
-  (doseq [t [:text :frame :counter :scale-x :scale-xy]] (is (string? (ev/tool-hint t :rect)) t)))
+  (doseq [t [:text :frame :counter :scale-x :scale-xy :timer]] (is (string? (ev/tool-hint t :rect)) t)))
 
 (deftest theme
   (let [fx (ev/theme-select board :nord)]
@@ -173,7 +173,7 @@
     (is (= [{:x 288 :y 288 :w 24 :h 24}]
            (map #(select-keys % [:x :y :w :h]) (objects-of (drag (assoc board :tool :dot) [300 300] [340 310]))))
         "a dot keeps its size: a shaky click still places it where it started")
-    (doseq [k [:counter :scale-x :scale-xy]]
+    (doseq [k [:counter :scale-x :scale-xy :timer]]
       (is (= [k] (map :kind (objects-of (drag (assoc board :tool k) [0 0] [0 0])))) k)))
   (testing "the tool at the press counts, not a key pressed mid-drag"
     (let [db (:db (ev/pointer-down (assoc board :tool :sticky) (pe 0 0)))
@@ -663,3 +663,61 @@
     (dispatch-sync [:history/undo])
     (is (= (pr-str [:op/upsert [sticky]]) (last (sent))))
     (t/check-errors!)))
+
+(def timer {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :z 3 :duration 300000})
+(def with-timer (assoc board :objects {"t" timer "a" sticky} :selection #{"t"} :online? true))
+
+(deftest timer-controls
+  (testing "start, stop and reset go to everyone, but not into the undo history"
+    (let [fx (ev/timer-start with-timer "t" 1000)
+          running (assoc timer :ends 301000)]
+      (is (= running (get-in fx [:db :objects "t"])))
+      (is (= [[:op/upsert [running]]] (:tube/send fx)))
+      (is (= [] (get-in fx [:db :history :undo])))
+      (is (= 1000 (get-in fx [:db :now])) "shows the start at once")
+      (let [fx (ev/timer-stop (:db fx) "t" 61000)]
+        (is (= (assoc timer :left 240000) (get-in fx [:db :objects "t"])))
+        (is (= [[:op/upsert [(assoc timer :left 240000)]]] (:tube/send fx)))
+        (let [fx (ev/timer-reset (:db fx) "t")]
+          (is (= timer (get-in fx [:db :objects "t"])))
+          (is (= [[:op/upsert [timer]]] (:tube/send fx)))))))
+  (testing "nothing to do, or not a timer: nothing"
+    (is (nil? (ev/timer-stop with-timer "t" 1000)))
+    (is (nil? (ev/timer-reset with-timer "t")))
+    (is (nil? (ev/timer-start with-timer "a" 1000)))
+    (is (nil? (ev/timer-start with-timer "gone" 1000))))
+  (testing "a locked timer still runs: locked in place, not stopped"
+    (is (:ends (get-in (ev/timer-start (assoc-in with-timer [:objects "t" :locked?] true) "t" 0) [:db :objects "t"])))))
+
+(deftest timer-time-input
+  (testing "typing keeps a draft; a valid time is set, resets it and is one undo step"
+    (let [db (-> with-timer (assoc-in [:objects "t" :left] 5) (#(:db (ev/timer-input % "t" "4:30"))))
+          _ (is (= {:id "t" :text "4:30"} (:timer-draft db)))
+          fx (ev/timer-set db "t")]
+      (is (= (assoc timer :duration 270000) (get-in fx [:db :objects "t"])))
+      (is (nil? (get-in fx [:db :timer-draft])))
+      (is (= [[:op/upsert [(assoc timer :duration 270000)]]] (:tube/send fx)))
+      (is (= 1 (count (get-in fx [:db :history :undo]))))))
+  (testing "an invalid time is dropped with a hint"
+    (let [fx (ev/timer-set (:db (ev/timer-input with-timer "t" "soon")) "t")]
+      (is (= timer (get-in fx [:db :objects "t"])))
+      (is (nil? (get-in fx [:db :timer-draft])))
+      (is (string? (get-in fx [:db :message])))))
+  (testing "no draft (nothing typed): nothing"
+    (is (nil? (ev/timer-set with-timer "t"))))
+  (testing "Escape drops the draft"
+    (is (nil? (get-in (ev/timer-cancel (:db (ev/timer-input with-timer "t" "1"))) [:db :timer-draft])))))
+
+(deftest clock-ticks
+  (let [db (assoc with-timer :now 1000)
+        running (assoc-in db [:objects "t" :ends] 301000)]
+    (is (nil? (ev/clock-tick db 5000)) "no timer running: the board need not redraw")
+    (is (nil? (ev/clock-tick running 1500)) "the same second shown: no redraw")
+    (is (= 2000 (get-in (ev/clock-tick running 2000) [:db :now])) "the next second")
+    (is (= 999999 (get-in (ev/clock-tick running 999999) [:db :now])) "the last tick shows 0:00")
+    (is (nil? (ev/clock-tick (assoc running :now 301000) 999999)) "then it rests")))
+
+(deftest pasting-a-running-timer
+  (let [fx (ev/paste-objects board [(assoc timer :ends 5000) (assoc timer :id "u" :left 3)])]
+    (is (= [(dissoc timer :id :z :x :y) (dissoc timer :id :z :x :y)] (map #(dissoc % :id :z :x :y) (objects-of fx)))
+        "copies start set, not running")))

@@ -208,3 +208,63 @@
     (is (= "Ø 1.2" (m/readout (assoc box :kind :scale-x) [dot])) "the average on 0–10")
     (is (= "Ø 1.2 · 8.8" (m/readout (assoc box :kind :scale-xy) [dot])) "y counts up from the bottom")
     (is (= "Ø –" (m/readout (assoc box :kind :scale-x) [])) "no dots: no average")))
+
+(def timer {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :z 4 :duration 300000})
+
+(deftest timers
+  (testing "a new timer is set to five minutes"
+    (is (= 300000 (:duration (m/make {} :timer {:x 0 :y 0 :w 240 :h 120} nil))))
+    (is (= [240 120] (m/default-size :timer))))
+  (testing "start, pause, resume, run out, reset"
+    (let [running (m/timer-start timer 1000)
+          paused (m/timer-stop running 61000)
+          resumed (m/timer-start paused 100000)]
+      (is (= :idle (m/timer-state timer 0)))
+      (is (= 300000 (m/timer-left timer 0)))
+      (is (= (assoc timer :ends 301000) running))
+      (is (= :running (m/timer-state running 1000)))
+      (is (= 240000 (m/timer-left running 61000)))
+      (is (= (assoc timer :left 240000) paused))
+      (is (= :paused (m/timer-state paused 99999999)))
+      (is (= 240000 (m/timer-left paused 99999999)) "a paused timer keeps its time")
+      (is (= (assoc timer :ends 340000) resumed))
+      (is (= :finished (m/timer-state resumed 340000)))
+      (is (= 0 (m/timer-left resumed 400000)))
+      (is (= (assoc timer :ends 700000) (m/timer-start resumed 400000)) "run out: starts again from its time")
+      (is (= timer (m/timer-reset resumed)))
+      (is (= timer (m/timer-reset paused)))
+      (is (= running (m/timer-start running 5000)) "running: start does nothing")
+      (is (= timer (m/timer-stop timer 5000)) "not running: stop does nothing")
+      (is (= resumed (m/timer-stop resumed 400000)) "run out: stop does nothing")))
+  (testing "the time shown never exceeds the set time: the clock may lag a start"
+    (is (= 300000 (m/timer-left (m/timer-start timer 5000) 1000))))
+  (testing "clock text: whole seconds rounded up"
+    (is (= "5:00" (m/clock-text 300000)))
+    (is (= "4:59" (m/clock-text 299000)))
+    (is (= "5:00" (m/clock-text 299001)) "starts on the set time")
+    (is (= "0:01" (m/clock-text 1)))
+    (is (= "0:00" (m/clock-text 0)))
+    (is (= "12:05" (m/clock-text 725000)))
+    (is (= "1:00:00" (m/clock-text 3600000)))
+    (is (= "24:00:00" (m/clock-text 86400000))))
+  (testing "parsing a typed time: minutes, m:ss or h:mm:ss"
+    (is (= 300000 (m/parse-duration "5")))
+    (is (= 90000 (m/parse-duration " 1.5 ")))
+    (is (= 270000 (m/parse-duration "4:30")))
+    (is (= 90000 (m/parse-duration "0:90")) "lenient")
+    (is (= 3723000 (m/parse-duration "1:02:03")))
+    (is (= 86400000 (m/parse-duration "24:00:00")))
+    (doseq [s ["" "0" "0:00" "abc" "5m" "-1" "1:2:3:4" ":30" "1e3" "24:00:01" "Infinity"]]
+      (is (nil? (m/parse-duration s)) s)))
+  (testing "setting the time resets it; locked or unchanged: nothing"
+    (is (= {"t" (assoc timer :duration 60000)} (m/duration-changes {"t" (assoc timer :left 5)} "t" 60000)))
+    (is (= {} (m/duration-changes {"t" timer} "t" 300000)))
+    (is (= {} (m/duration-changes {"t" (assoc timer :locked? true)} "t" 60000)))
+    (is (= {} (m/duration-changes {"a" a} "a" 60000)) "not a timer"))
+  (testing "undo and redo leave a timer running as it is"
+    (let [[db2] (m/commit (assoc-in db [:objects "t"] timer) {"t" (assoc timer :x 99)})
+          db2 (assoc-in db2 [:objects "t" :ends] 5000)
+          [db3 ops] (m/undo db2)]
+      (is (= (assoc timer :ends 5000) (get-in db3 [:objects "t"])))
+      (is (= [[:op/upsert [(assoc timer :ends 5000)]]] ops))
+      (is (= (assoc timer :x 99 :ends 5000) (get-in (first (m/redo db3)) [:objects "t"]))))))

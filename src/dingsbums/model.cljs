@@ -8,7 +8,7 @@
             [dingsbums.ops :as ops]))
 
 (def default-size {:text [200 50] :frame [400 300] :shape [120 120] :sticky [200 200]
-                   :dot [24 24] :counter [300 200] :scale-x [500 160] :scale-xy [400 400]})
+                   :dot [24 24] :counter [300 200] :scale-x [500 160] :scale-xy [400 400] :timer [240 120]})
 (def fixed-size-kinds "Kinds that keep their default size: dots in a vote stay alike." #{:dot})
 
 (defn resizable?
@@ -17,6 +17,7 @@
   (boolean (and o (not (:locked? o)) (not= :connection (:kind o)) (not (fixed-size-kinds (:kind o))))))
 
 (def sticky-fill "#fff176")
+(def timer-duration "A new timer's time, in ms: five minutes." (* 5 60 1000))
 (def dot-fill "#e57373")
 (def scale-max
   "A scale runs from 0 to this, on each axis."
@@ -53,7 +54,8 @@
   [objects kind rect extra]
   (merge {:id (new-id) :kind kind :z (next-z objects)}
          (select-keys rect [:x :y :w :h])
-         (case kind :sticky {:fill sticky-fill :text ""} :text {:text ""} :dot {:fill dot-fill} {})
+         (case kind :sticky {:fill sticky-fill :text ""} :text {:text ""} :dot {:fill dot-fill}
+               :timer {:duration timer-duration} {})
          extra))
 
 (defn expand-groups
@@ -140,6 +142,76 @@
       (str "Ø " (.toFixed (* scale-max ax) 1)
            (when (= :scale-xy (:kind box)) (str " · " (.toFixed (* scale-max ay) 1))))
       "Ø –")))
+
+(def run-keys "A timer's running state, beside its set :duration." [:ends :left])
+
+(defn timer-state
+  "A timer at epoch ms now: :idle (at its set time), :running, :paused or :finished."
+  [{:keys [ends left]} now]
+  (cond (and ends (< now ends)) :running ends :finished left :paused :else :idle))
+
+(defn timer-left
+  "The ms a timer has left at now, at most its set time: now may lag a start."
+  [{:keys [duration ends left]} now]
+  (cond ends (-> (- ends now) (max 0) (min duration)) left left :else duration))
+
+(defn timer-start
+  "The timer running from now: on from where it was paused, else from its set
+  time (also when it ran out). A running one as it is."
+  [o now]
+  (if (= :running (timer-state o now))
+    o
+    (-> o (assoc :ends (+ now (or (:left o) (:duration o)))) (dissoc :left))))
+
+(defn timer-stop
+  "The running timer paused at now; any other as it is."
+  [o now]
+  (if (= :running (timer-state o now))
+    (-> o (assoc :left (- (:ends o) now)) (dissoc :ends))
+    o))
+
+(defn timer-reset "The timer back at its set time, not running." [o] (apply dissoc o run-keys))
+
+(defn clock-text
+  "ms as m:ss, or h:mm:ss from an hour on, in whole seconds rounded up: a
+  timer shows its set time when started and 0:00 only once it has run out."
+  [ms]
+  (let [s (js/Math.ceil (/ ms 1000))
+        two #(.padStart (str %) 2 "0")
+        h (quot s 3600) m (quot (mod s 3600) 60)]
+    (if (pos? h)
+      (str h ":" (two m) ":" (two (mod s 60)))
+      (str m ":" (two (mod s 60))))))
+
+(defn parse-duration
+  "The ms of a typed time, nil when it isn't one or is out of range: minutes
+  (\"5\", \"1.5\"), m:ss or h:mm:ss (\"4:30\", \"1:00:00\")."
+  [s]
+  (let [s (str/trim (str s))
+        ms (cond
+             (re-matches #"\d+(\.\d+)?" s) (* 60000 (js/parseFloat s))
+             (re-matches #"\d+(:\d+){1,2}" s)
+             (* 1000 (reduce (fn [acc n] (+ (* 60 acc) (js/parseInt n 10))) 0 (str/split s #":"))))]
+    (when (and ms (< 0 ms (inc ops/max-duration))) ms)))
+
+(defn duration-changes
+  "Sets the time of unlocked timer id, which resets it."
+  [objects id ms]
+  (let [o (get objects id)]
+    (if (and o (= :timer (:kind o)) (not (:locked? o)) (not= ms (:duration o)))
+      {id (-> o timer-reset (assoc :duration ms))}
+      {})))
+
+(defn- keep-runs
+  "changes with each timer's running state as it is in objects: undo and redo
+  set things back, not whether a timer runs."
+  [objects changes]
+  (into {} (map (fn [[id o]]
+                  (let [cur (get objects id)]
+                    [id (if (and o cur (= :timer (:kind o)))
+                          (merge (timer-reset o) (select-keys cur run-keys))
+                          o)])))
+        changes))
 
 (defn- step-up
   "v with each selected object one place up, past the unselected one above it."
@@ -234,7 +306,7 @@
 
 (defn- step [db from to k]
   (if-let [e (peek (get-in db [:history from]))]
-    (let [changes (k e)]
+    (let [changes (keep-runs (:objects db) (k e))]
       [(-> db
            (update-in [:history from] pop)
            (update-in [:history to] (fnil conj []) e)

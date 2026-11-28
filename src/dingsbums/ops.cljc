@@ -2,16 +2,25 @@
   "Object ops shared by server and client. objects is a map {id obj}."
   (:require [clojure.string :as str]))
 
+(defn- finite? [x] (and (number? x) #?(:clj (Double/isFinite (double x)) :cljs (js/isFinite x))))
+
+(def max-duration "The longest a timer can be set to, in ms: a day." (* 24 60 60 1000))
+
 (def ^:private field-ok
-  "Every key an object may have, with the check its value must pass."
+  "Every key an object may have, with the check its value must pass. A timer
+  has its set time as :duration (ms); running, the epoch ms it ends at as
+  :ends; paused, the ms it had :left."
   {:id #(and (string? %) (re-matches #"[A-Za-z0-9_-]{1,64}" %))
-   :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy}
+   :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy :timer}
    :shape #{:circle :rect :star :arrow}
    :side #{:top :bottom :left :right}
    :x number? :y number? :w number? :h number? :z number?
    :fill #(or (nil? %) (string? %))
    :text string? :color string? :src string? :from string? :to string? :group string?
-   :locked? boolean?})
+   :locked? boolean?
+   :duration #(and (finite? %) (< 0 % (inc max-duration)))
+   :ends #(and (finite? %) (not (neg? %)))
+   :left #(and (finite? %) (not (neg? %)))})
 
 (defn valid-object?
   "o is a board object: an :id (1–64 of [A-Za-z0-9_-]) and a known :kind, only
@@ -66,8 +75,6 @@
   sees its halves (no lookbehind, old Safari can't parse it), Java one char."
   #"[\uD800-\uDBFF][\uDC00-\uDFFF]|[\x00-\x1f\x7f\uD800-\uDFFF]")
 (def max-selection 10000)
-
-(defn- finite? [x] (and (number? x) #?(:clj (Double/isFinite (double x)) :cljs (js/isFinite x))))
 
 (defn blank-junk
   "s with what a name must not contain, control characters and half a surrogate

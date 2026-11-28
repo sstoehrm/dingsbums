@@ -152,6 +152,8 @@
   (.addEventListener js/window "paste" on-paste)
   (.addEventListener js/window "resize" on-resize)
   (on-resize)
+  ;; running timers count down; the event does nothing while none runs
+  (js/setInterval #(dispatch [:clock/tick (js/Date.now)]) 250)
   (dispatch [:route/changed (hash-id)]))
 
 (defn ^:dev/after-load reload [] (mount! [views/app] (root)))

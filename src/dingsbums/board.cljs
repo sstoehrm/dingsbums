@@ -180,6 +180,36 @@
     (readout! ctx dots o theme)
     (.restore ctx)))
 
+(defn- timer!
+  "A timer's face: the time it has left at now, as large as fits, and a bar
+  of what is left along the bottom. Running in the text colour, paused or
+  idle muted, run out in the accent."
+  [^js ctx {:keys [x y w h duration] :as o} now theme zoom]
+  (let [state (model/timer-state o now)
+        left (model/timer-left o now)
+        label (model/clock-text left)
+        pad (* 0.1 (min w h))
+        bar (* 0.06 h)
+        size (min (* 0.55 h) (* 100 (/ (- w (* 2 pad)) (max 1 (measure label 100)))))]
+    (.save ctx)
+    (set! (.-fillStyle ctx) (:panel theme))
+    (set! (.-strokeStyle ctx) (if (= :finished state) (:accent theme) (:sub theme)))
+    (set! (.-lineWidth ctx) (if (= :finished state) (/ 3 zoom) (/ 1 zoom)))
+    (.beginPath ctx)
+    (.roundRect ctx x y w h frame-radius)
+    (.fill ctx)
+    (.stroke ctx)
+    (.clip ctx)
+    (when (pos? left)
+      (set! (.-fillStyle ctx) (:accent theme))
+      (.fillRect ctx x (- (+ y h) bar) (* w (/ left duration)) bar))
+    (set! (.-font ctx) (str size font))
+    (set! (.-textAlign ctx) "center")
+    (set! (.-textBaseline ctx) "middle")
+    (set! (.-fillStyle ctx) (case state :running (:text-strong theme) :finished (:accent theme) (:text-muted theme)))
+    (.fillText ctx label (+ x (/ w 2)) (+ y (/ (- h bar) 2)))
+    (.restore ctx)))
+
 (defn- hairline-if-blends!
   "Strokes the current path with a hairline when fill would vanish into the board."
   [^js ctx fill theme zoom]
@@ -188,7 +218,7 @@
     (set! (.-lineWidth ctx) (/ 1 zoom))
     (.stroke ctx)))
 
-(defn- object! [^js ctx objects o editing-id theme zoom]
+(defn- object! [^js ctx objects o editing-id theme zoom now]
   (set! (.-lineWidth ctx) 2)
   (set! (.-strokeStyle ctx) (:text-strong theme))
   (let [{:keys [x y w h]} o]
@@ -226,6 +256,7 @@
              (.fill ctx)
              (hairline-if-blends! ctx fill theme zoom))
       (:counter :scale-x :scale-xy) (box! ctx objects o theme)
+      :timer (timer! ctx o now theme zoom)
       :image (let [^js img (image (:src o))]
                (if (and (.-complete img) (pos? (.-naturalWidth img)))
                  (.drawImage ctx img x y w h)
@@ -311,13 +342,14 @@
     (.restore ctx)))
 
 (defn- draw!
-  "One frame. _tick is the image-load counter: naming it makes a loaded image redraw."
-  [^js ctx w h objects cam sel drag editing theme _tick]
+  "One frame at epoch ms now (timers). _tick is the image-load counter: naming
+  it makes a loaded image redraw."
+  [^js ctx w h objects cam sel drag editing theme _tick now]
   (.clearRect ctx 0 0 w h)
   (.save ctx)
   (.scale ctx (:zoom cam) (:zoom cam))
   (.translate ctx (- (:x cam)) (- (:y cam)))
-  (doseq [o (geom/draw-order objects)] (object! ctx objects o (:id editing) theme (:zoom cam)))
+  (doseq [o (geom/draw-order objects)] (object! ctx objects o (:id editing) theme (:zoom cam) now))
   (selection! ctx objects sel (:zoom cam) theme)
   (when drag (drag! ctx objects drag (:zoom cam) theme))
   (.restore ctx))
@@ -359,12 +391,12 @@
                        :ctrl? (or (.-ctrlKey e) (.-metaKey e)) :shift? (.-shiftKey e) :sx x :sy y}])))
 
 (defdraw board [] [objects [:objects] cam [:camera] sel [:selection] drag [:drag]
-                   editing [:editing] tick [:img-tick] pref [:theme] dark? [:os-dark?]
+                   editing [:editing] tick [:img-tick] pref [:theme] dark? [:os-dark?] now [:now]
                    theme (themes/effective pref dark?)]
   {:attrs {:class "board"}
    :on-pointerdown on-down :on-pointermove on-move :on-pointerup on-up :on-pointerleave on-leave
    :on-dblclick on-dblclick :on-wheel on-wheel}
-  (fn [ctx {:keys [w h]}] (draw! ctx w h objects cam sel drag editing theme tick)))
+  (fn [ctx {:keys [w h]}] (draw! ctx w h objects cam sel drag editing theme tick now)))
 
 ;; the others on a canvas of their own over the board: their pointers move
 ;; many times a second, and the board need not redraw for each
