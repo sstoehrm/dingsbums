@@ -267,4 +267,13 @@
           [db3 ops] (m/undo db2)]
       (is (= (assoc timer :ends 5000) (get-in db3 [:objects "t"])))
       (is (= [[:op/upsert [(assoc timer :ends 5000)]]] ops))
-      (is (= (assoc timer :x 99 :ends 5000) (get-in (first (m/redo db3)) [:objects "t"]))))))
+      (is (= (assoc timer :x 99 :ends 5000) (get-in (first (m/redo db3)) [:objects "t"])))))
+  (testing "but undo or redo of a new time resets it, as setting the time does"
+    (let [db1 (assoc-in db [:objects "t"] timer)
+          [db2] (m/commit db1 {"t" (assoc timer :duration 600000)})
+          db2 (update-in db2 [:objects "t"] m/timer-start 1000)
+          [db3] (m/undo db2)
+          _ (is (= timer (get-in db3 [:objects "t"])))
+          db3 (update-in db3 [:objects "t"] m/timer-start 2000)
+          [db4] (m/redo db3)]
+      (is (= (assoc timer :duration 600000) (get-in db4 [:objects "t"]))))))

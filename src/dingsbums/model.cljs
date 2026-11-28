@@ -204,12 +204,14 @@
 
 (defn- keep-runs
   "changes with each timer's running state as it is in objects: undo and redo
-  set things back, not whether a timer runs."
+  set things back, not whether a timer runs. One whose time they change is
+  reset, as setting its time does."
   [objects changes]
   (into {} (map (fn [[id o]]
                   (let [cur (get objects id)]
                     [id (if (and o cur (= :timer (:kind o)))
-                          (merge (timer-reset o) (select-keys cur run-keys))
+                          (cond-> (timer-reset o)
+                            (= (:duration o) (:duration cur)) (merge (select-keys cur run-keys)))
                           o)])))
         changes))
 

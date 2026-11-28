@@ -51,7 +51,8 @@ can't think of right now. That's what a whiteboard is full of.
 - Timers for timeboxing: place one (M), select it, type the time (5, 4:30 or
   1:00:00) and press Start. Everyone on the board sees the same countdown and
   anyone can stop (pause), start again or reset it. A locked timer still
-  runs. Undo leaves a timer running; it only sets its time back.
+  runs. Undo leaves a timer running, unless it sets the time back, which
+  resets it.
 - Fill and text colours, groups, locking, undo/redo.
 - Layering: bring a selection (or group) to the front, forward, backward or
   to the back from the toolbar above it; Home and End for front and back.
