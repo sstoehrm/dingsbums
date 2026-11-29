@@ -182,7 +182,7 @@
       (is (= [:sticky] (map :kind (objects-of fx))))))
   (testing "connection from a to b; released on nothing it cancels"
     (let [c (first (filter #(= :connection (:kind %))
-                           (objects-of (drag (assoc with-objs :tool :connection) [50 50] [250 50]))))]
+                           (objects-of (drag (assoc with-objs :tool :connection) [50 50] [201 50]))))]
       (is (= ["a" "b"] ((juxt :from :to) c))))
     (is (= 2 (count (objects-of (drag (assoc with-objs :tool :connection) [50 50] [900 900])))))))
 
@@ -214,6 +214,12 @@
     (let [fx (drag (assoc with-objs :selection #{"a"}) [100 100] [150 120])]
       (is (= {:x 0 :y 0 :w 150 :h 120} (select-keys (get-in fx [:db :objects "a"]) [:x :y :w :h])))
       (is (= 1 (count (get-in fx [:db :history :undo]))))))
+  (testing "an image: its corner keeps the aspect ratio, its edge stretches it"
+    (let [db (assoc board :objects {"i" {:id "i" :kind :image :x 0 :y 0 :w 100 :h 50 :src "data:image/png;base64,AA"}}
+                    :selection #{"i"})]
+      (is (= [0 0 200 100] ((juxt :x :y :w :h) (get-in (drag db [100 50] [200 60]) [:db :objects "i"]))))
+      (is (= [0 0 160 50] ((juxt :x :y :w :h) (get-in (drag db [100 25] [160 70]) [:db :objects "i"]))))
+      (is (= [0 0 100 80] ((juxt :x :y :w :h) (get-in (drag db [50 50] [90 80]) [:db :objects "i"]))))))
   (testing "a dot has no handles: dots in a vote stay alike"
     (let [db (assoc board :objects {"d" {:id "d" :kind :dot :x 0 :y 0 :w 20 :h 20}} :selection #{"d"})]
       (is (= [20 20] ((juxt :w :h) (get-in (drag db [20 20] [60 60]) [:db :objects "d"])))))))
@@ -271,7 +277,7 @@
         (is (= {:x -50 :y -20 :zoom 1} (get-in fx [:db :camera])))
         (is (= #{"a"} (get-in fx [:db :selection])))))
     (is (= #{} (get-in (drag hand [500 500] [501 501]) [:db :selection])) "a click on empty canvas clears")
-    (let [fx (drag hand [210 10] [260 10])]
+    (let [fx (drag hand [201 10] [251 10])]
       (is (= [#{"b"} 250] [(get-in fx [:db :selection]) (get-in fx [:db :objects "b" :x])]) "objects still select and move"))
     (is (= #{"a" "b"} (get-in (band hand {:shift? true}) [:db :selection])) "shift-drag bands, adding")
     (is (= #{"b"} (get-in (band hand {:ctrl? true}) [:db :selection])) "ctrl-drag bands, replacing")
@@ -281,6 +287,36 @@
     (is (true? (:hand/store fx)) "remembered in this browser"))
   (is (false? (get-in (ev/hand-toggle (assoc board :hand? true)) [:db :hand?])))
   (is (true? (get-in (ev/route-changed (assoc board :hand? true) "") [:db :hand?])) "survives leaving a session"))
+
+(deftest presses-go-through-see-through-objects
+  (let [frame {:id "f" :kind :frame :x 0 :y 0 :w 400 :h 300 :z 0}
+        db (assoc board :objects {"f" frame})
+        hand (assoc db :hand? true)]
+    (testing "inside a frame, hand mode pans"
+      (let [fx (drag hand [200 150] [250 170])]
+        (is (= {:x -50 :y -20 :zoom 1} (get-in fx [:db :camera])))
+        (is (= frame (get-in fx [:db :objects "f"])))))
+    (testing "inside a frame, a press starts a band, not a move"
+      (is (= :band (get-in (ev/pointer-down db (pe 200 150)) [:db :drag :type])))
+      (let [fx (drag db [200 150] [250 170])]
+        (is (= frame (get-in fx [:db :objects "f"])))
+        (is (nil? (:tube/send fx))))
+      (is (= #{"f"} (get-in (drag db [-10 -10] [410 310]) [:db :selection])) "a band around it still selects it"))
+    (testing "its border selects and moves it"
+      (doseq [d [db hand]]
+        (let [fx (drag d [2 150] [52 150])]
+          (is (= [#{"f"} 50] [(get-in fx [:db :selection]) (get-in fx [:db :objects "f" :x])])))))
+    (testing "the tolerance is in screen pixels"
+      (is (= :band (get-in (ev/pointer-down db (pe 10 150)) [:db :drag :type])) "10 px from the edge")
+      (is (= :move (get-in (ev/pointer-down (assoc db :camera {:x 0 :y 0 :zoom 0.5}) (pe 5 75)) [:db :drag :type]))
+          "10 world units from the edge, zoomed out"))
+    (testing "a selected frame's corner still resizes it"
+      (is (= [450 320] ((juxt :w :h) (get-in (drag (assoc db :selection #{"f"}) [400 300] [450 320]) [:db :objects "f"])))))
+    (testing "a connection ends on a frame's outline, not inside it"
+      (let [db (assoc db :tool :connection :objects {"f" frame "a" (assoc sticky :x 500)})
+            conns (fn [fx] (filter #(= :connection (:kind %)) (objects-of fx)))]
+        (is (= [["a" "f"]] (map (juxt :from :to) (conns (drag db [550 50] [398 150])))))
+        (is (empty? (conns (drag db [550 50] [200 150]))))))))
 
 (deftest navigation
   (let [db (:db (ev/pointer-down board (pe 100 100 :button 1)))
@@ -304,7 +340,7 @@
     (is (= [[:op/upsert [(assoc sticky :text "hello")]]] (:tube/send fx2)))
     (is (= "hi" (get-in (ev/edit-cancel db) [:db :objects "a" :text])) "Esc aborts"))
   (is (nil? (ev/dblclick (assoc-in with-objs [:objects "a" :locked?] true) (pe 10 10))) "locked: no edit")
-  (is (nil? (ev/dblclick with-objs (pe 210 10))) "shapes have no text")
+  (is (nil? (ev/dblclick with-objs (pe 201 10))) "shapes have no text")
   (is (= {:id "a" :draft "hi"} (get-in (ev/edit-start (assoc with-objs :selection #{"a"})) [:db :editing])) "F2")
   (testing "clicking the canvas commits the edit"
     (let [fx (ev/pointer-down (assoc with-objs :editing {:id "a" :draft "new"}) (pe 900 900))]
