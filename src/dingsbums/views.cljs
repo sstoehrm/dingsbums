@@ -30,6 +30,7 @@
    :redo (icon [:path {:d "M15 14l5-5-5-5"}] [:path {:d "M20 9H10a6 6 0 0 0 0 12h3"}])
    :hand (icon [:path {:d "M8 13V6a1.5 1.5 0 0 1 3 0v5"}] [:path {:d "M11 11V4.5a1.5 1.5 0 0 1 3 0V11"}]
                [:path {:d "M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L3.8 13a1.5 1.5 0 0 1 2.4-1.8L8 13"}])
+   :mine (icon [:circle {:cx 12 :cy 8 :r 3.5}] [:path {:d "M5 20a7 7 0 0 1 14 0"}])
    :grip (into (icon) (for [x [9 15] y [6 12 18]] [:circle {:cx x :cy y :r 1.5 :fill "currentColor" :stroke "none"}]))
    :minus (icon [:path {:d "M6 12h12"}])
    :plus (icon [:path {:d "M6 12h12"}] [:path {:d "M12 6v12"}])
@@ -215,8 +216,12 @@
                     hint (events/tool-hint tool shape)]
   [:div.hint {:hidden (or (nil? hint) (some? drag))} hint])
 
-(defc zoom-bar [] [zoom [:camera :zoom] hand? [:hand?]]
+(defc zoom-bar [] [zoom [:camera :zoom] hand? [:hand?] mine? [:mine?]]
   [:div.zoom-bar
+   [:button {:class (when mine? "active") :on-click [:mine/toggle]
+             :title "Mark what I placed: a mark on my dots and sticky notes, only on my screen"
+             :aria-label "Mark what I placed"}
+    (icons :mine)]
    [:button {:class (when hand? "active") :on-click [:hand/toggle]
              :title "Hand mode (H): drag the canvas to pan, the wheel zooms, Shift- or Ctrl-drag selects"
              :aria-label "Hand mode"}

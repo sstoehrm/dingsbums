@@ -75,6 +75,9 @@ can't think of right now. That's what a whiteboard is full of.
   to the selection). This browser remembers it.
 - Frames, boxes and shapes without a fill are grabbed by their outline;
   inside one you pan (hand mode) or draw a selection box.
+- Mark what I placed (the person beside the hand, on by default): my dots get a
+  pip in the middle and my sticky notes a small person in the corner, only on
+  my screen. This browser remembers it.
 - Keys for the tools: V select, T text, F frame, S shapes (again: the next
   shape), N sticky note, L connection, D dot, C counting box, X scale, Y
   two-axis scale. Picking the active tool again, by key

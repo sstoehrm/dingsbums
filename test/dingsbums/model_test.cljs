@@ -10,6 +10,14 @@
 (def objs {"a" a "b" b "ab" ab})
 (def db {:objects objs :history {:undo [] :redo []}})
 
+(deftest mine
+  (is (true? (m/mine? {:kind :dot :owner "me"} "me")))
+  (is (false? (m/mine? {:kind :dot :owner "you"} "me")))
+  (is (false? (m/mine? {:kind :sticky} "me")) "no owner: nobody's")
+  (is (false? (m/mine? {:kind :sticky} nil)) "no voter id: nil is no owner")
+  (is (false? (m/mine? {:kind :dot :owner "me"} nil)))
+  (is (false? (m/mine? nil "me"))))
+
 (deftest ink-contrasts-with-the-fill
   (is (= "#222" (m/ink "#fff176")))
   (is (= "#222" (m/ink "#ffffff")))
