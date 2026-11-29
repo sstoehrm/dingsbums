@@ -157,8 +157,9 @@ rather than by hand.
    No jar: download one to scratch, `curl -fsSLo <scratch>/dingsbums.jar
    https://github.com/sstoehrm/dingsbums/releases/latest/download/dingsbums.jar`.
    Releases up to v0.3.0 don't know `:dot`, `:counter`, `:scale-x` and
-   `:scale-xy`: pack then reports them dropped, and so would a server that
-   old. Say so rather than pack without them.
+   `:scale-xy`, and releases before v0.6.0 don't know `:up`, `:down`,
+   `:owner` and `:hidden?`: pack then reports those objects dropped, and so
+   would a server that old. Say so rather than pack without them.
 
    It writes the tar (default `<folder>/board.tar`), then reads it back
    through the server's import and lists every object it would drop, every
