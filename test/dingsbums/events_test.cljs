@@ -683,19 +683,43 @@
   (is (nil? (ev/voter-id "not an id")) "junk in storage is no id")
   (is (nil? (ev/voter-id nil))))
 
-(deftest dots-are-owned
+(deftest dots-and-stickies-are-owned
   (let [o (first (objects-of (drag (assoc board :tool :dot :voter "me") [300 300] [300 300])))]
     (is (= "me" (:owner o)) "a placed dot is mine"))
   (is (not (contains? (first (objects-of (drag (assoc board :tool :dot) [300 300] [300 300]))) :owner))
       "no voter id: no owner, never nil")
-  (is (not-any? :owner (objects-of (drag (assoc board :tool :sticky :voter "me") [300 300] [300 300]))) "only dots")
-  (let [copied [(vote "d" 50 50 "you") (assoc sticky :owner "you") (vote "e" 80 80 nil)]
+  (is (= ["me"] (map :owner (objects-of (drag (assoc board :tool :sticky :voter "me") [300 300] [300 300]))))
+      "a placed sticky is mine too")
+  (is (not (contains? (first (objects-of (drag (assoc board :tool :sticky) [300 300] [300 300]))) :owner))
+      "a sticky without a voter id: nobody's")
+  (doseq [tool [:shape :frame :text :counter]]
+    (is (not-any? :owner (objects-of (drag (assoc board :tool tool :voter "me") [300 300] [400 400]))) tool))
+  (let [copied [(vote "d" 50 50 "you") (assoc sticky :owner "you") (vote "e" 80 80 nil)
+                (assoc shape :owner "you") (dissoc (assoc sticky :id "s2" :x 150) :owner)]
         news (vals (get-in (ev/paste-objects (assoc board :voter "me") copied) [:db :objects]))]
-    (is (= {:dot ["me" "me"] :sticky [nil]} (update-vals (group-by :kind news) #(mapv :owner %)))
-        "pasted dots become mine")
+    (is (= {:dot ["me" "me"] :sticky ["me" "me"] :shape [nil]} (update-vals (group-by :kind news) #(mapv :owner %)))
+        "pasted dots and stickies become mine, nothing else")
     (is (every? ops/valid-object? news)))
-  (is (not-any? :owner (vals (get-in (ev/paste-objects board [(vote "d" 50 50 "you")]) [:db :objects])))
+  (is (not-any? :owner (vals (get-in (ev/paste-objects board [(vote "d" 50 50 "you") (assoc sticky :owner "you")])
+                                     [:db :objects])))
       "pasted without a voter id: nobody's"))
+
+(deftest marking-what-i-placed
+  (is (true? (:mine? ev/initial-db)) "on unless turned off")
+  (let [fx (ev/mine-toggle board)]
+    (is (false? (get-in fx [:db :mine?])))
+    (is (false? (:mine/store fx)) "remembered in this browser")
+    (is (nil? (:tube/send fx)) "only here: nothing goes to the others")
+    (is (= (:history board) (get-in fx [:db :history])) "and no undo step")
+    (let [fx (ev/mine-toggle (:db fx))]
+      (is (true? (get-in fx [:db :mine?])) "and on again")
+      (is (true? (:mine/store fx)))))
+  (is (nil? (ev/mine-toggle ev/initial-db)) "not on the landing page")
+  (is (false? (get-in (ev/route-changed (assoc board :mine? false) "") [:db :mine?])) "survives leaving a session")
+  (is (= ev/mine-storage-key "dingsbums-mine"))
+  (is (true? (ev/mine-on? nil)) "nothing stored: on")
+  (is (false? (ev/mine-on? "0")) "turned off")
+  (is (true? (ev/mine-on? "junk"))))
 
 (deftest hiding-and-revealing-boxes
   (let [db (assoc board :objects {"m" ballot "a" sticky} :selection #{"m" "a"})

@@ -192,7 +192,35 @@
     (set! (.-lineWidth ctx) (/ 1 zoom))
     (.stroke ctx)))
 
-(defn- object! [^js ctx objects o editing-id theme zoom]
+(defn- mine-dot!
+  "Marks a dot I placed: a pip in its middle, a third of it across, in the ink
+  for its fill, so it shows on any fill in any theme. World units: it scales
+  with the dot."
+  [^js ctx {:keys [x y w h] :as o}]
+  (set! (.-fillStyle ctx) (model/ink (:fill o model/dot-fill)))
+  (.beginPath ctx)
+  (.arc ctx (+ x (/ w 2)) (+ y (/ h 2)) (/ (min w h) 6) 0 (* 2 js/Math.PI))
+  (.fill ctx))
+
+(defn- mine-sticky!
+  "Marks a sticky I placed: a small person in its top right corner, inside the
+  text's padding, in the ink for its fill. World units, like the padding."
+  [^js ctx {:keys [x y w] :as o}]
+  (let [cx (- (+ x w) 14)]
+    (.save ctx)
+    (set! (.-globalAlpha ctx) 0.7)
+    (set! (.-fillStyle ctx) (model/ink (:fill o model/sticky-fill)))
+    (.beginPath ctx)
+    (.arc ctx cx (+ y 8) 3 0 (* 2 js/Math.PI))
+    (.fill ctx)
+    (.beginPath ctx)
+    (.arc ctx cx (+ y 18) 6 js/Math.PI (* 2 js/Math.PI))
+    (.fill ctx)
+    (.restore ctx)))
+
+(defn- object!
+  "Draws o; me, my voter id while marking what I placed (else nil), marks mine."
+  [^js ctx objects o editing-id theme zoom me]
   (set! (.-lineWidth ctx) 2)
   (set! (.-strokeStyle ctx) (:text-strong theme))
   (let [{:keys [x y w h]} o]
@@ -221,14 +249,16 @@
                   (.roundRect ctx x y w h sticky-radius)
                   (.fill ctx)
                   (hairline-if-blends! ctx (:fill o "#fff176") theme zoom)
-                  (when-not (= editing-id (:id o)) (text! ctx o (model/text-color objects o))))
+                  (when-not (= editing-id (:id o)) (text! ctx o (model/text-color objects o)))
+                  (when (model/mine? o me) (mine-sticky! ctx o)))
       :text (when-not (= editing-id (:id o))
               (text! ctx o (or (model/text-color objects o) (:text-strong theme))))
       :dot (let [fill (:fill o model/dot-fill)]
              (set! (.-fillStyle ctx) fill)
              (path! ctx (assoc o :shape :circle))
              (.fill ctx)
-             (hairline-if-blends! ctx fill theme zoom))
+             (hairline-if-blends! ctx fill theme zoom)
+             (when (model/mine? o me) (mine-dot! ctx o)))
       (:counter :scale-x :scale-xy) (box! ctx objects o theme)
       :image (let [^js img (image (:src o))]
                (if (and (.-complete img) (pos? (.-naturalWidth img)))
@@ -316,13 +346,14 @@
     (.restore ctx)))
 
 (defn- draw!
-  "One frame. _tick is the image-load counter: naming it makes a loaded image redraw."
-  [^js ctx w h objects cam sel drag editing theme _tick]
+  "One frame. me: my voter id while marking what I placed, else nil. _tick is
+  the image-load counter: naming it makes a loaded image redraw."
+  [^js ctx w h objects cam sel drag editing theme me _tick]
   (.clearRect ctx 0 0 w h)
   (.save ctx)
   (.scale ctx (:zoom cam) (:zoom cam))
   (.translate ctx (- (:x cam)) (- (:y cam)))
-  (doseq [o (geom/draw-order objects)] (object! ctx objects o (:id editing) theme (:zoom cam)))
+  (doseq [o (geom/draw-order objects)] (object! ctx objects o (:id editing) theme (:zoom cam) me))
   (selection! ctx objects sel (:zoom cam) theme)
   (when drag (drag! ctx objects drag (:zoom cam) theme))
   (.restore ctx))
@@ -365,13 +396,14 @@
 
 ;; objects as I see them: the others' dots in a hidden box are left out
 (defdraw board [] [all [:objects] voter [:voter] cam [:camera] sel [:selection] drag [:drag]
-                   editing [:editing] tick [:img-tick] pref [:theme] dark? [:os-dark?]
+                   editing [:editing] tick [:img-tick] pref [:theme] dark? [:os-dark?] mine? [:mine?]
                    objects (geom/visible-objects all voter)
+                   me (when mine? voter)
                    theme (themes/effective pref dark?)]
   {:attrs {:class "board"}
    :on-pointerdown on-down :on-pointermove on-move :on-pointerup on-up :on-pointerleave on-leave
    :on-dblclick on-dblclick :on-wheel on-wheel}
-  (fn [ctx {:keys [w h]}] (draw! ctx w h objects cam sel drag editing theme tick)))
+  (fn [ctx {:keys [w h]}] (draw! ctx w h objects cam sel drag editing theme me tick)))
 
 ;; the others on a canvas of their own over the board: their pointers move
 ;; many times a second, and the board need not redraw for each

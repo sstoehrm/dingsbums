@@ -42,6 +42,13 @@
   (let [ca (rgb a) cb (rgb b)]
     (boolean (and ca cb (< (js/Math.hypot (- (ca 0) (cb 0)) (- (ca 1) (cb 1)) (- (ca 2) (cb 2))) 48)))))
 (def history-cap 100)
+(def owned-kinds "Kinds that get the placer's voter id as :owner." #{:dot :sticky})
+
+(defn mine?
+  "o was placed by the browser with voter id me: its :owner. Without a voter id
+  nothing is mine, and an object without :owner is nobody's."
+  [o me]
+  (boolean (and me (= me (:owner o)))))
 (def text-kinds #{:text :sticky})
 
 (defn new-id [] (str (random-uuid)))
