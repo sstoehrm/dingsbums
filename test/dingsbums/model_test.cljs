@@ -253,3 +253,11 @@
     (is (= 86400000 (m/parse-duration "24:00:00")))
     (doseq [s ["" "0" "0:00" "abc" "5m" "-1" "1:2:3:4" ":30" "1e3" "24:00:01" "Infinity"]]
       (is (nil? (m/parse-duration s)) s))))
+
+(deftest undo-and-redo-keep-votes
+  (let [[db2] (m/commit db {"a" (assoc a :text "y")})
+        db2 (assoc-in db2 [:objects "a" :up] 4)
+        [db3 ops] (m/undo db2)]
+    (is (= (assoc a :up 4) (get-in db3 [:objects "a"])))
+    (is (= [[:op/upsert [(assoc a :up 4)]]] ops))
+    (is (= (assoc a :text "y" :up 4) (get-in (first (m/redo db3)) [:objects "a"])))))

@@ -17,6 +17,10 @@
                       ["s1" :objects])))
     (is (= {"x" a} (get-in (s/replace-objects m "s1" {"x" a}) ["s1" :objects])))
     (is (= m (s/apply-op m "nope" [:op/upsert [a]] "Ada" 10)) "unknown session: no-op, nothing created")
+    (is (= 2 (get-in (-> m (s/apply-op "s1" [:op/upsert [a]] "Ada" 10) (s/apply-op "s1" [:op/vote ["a" :up]] "Ada" 20)
+                         (s/apply-op "s1" [:op/vote ["a" :up]] "Bo" 21))
+                     ["s1" :objects "a" :up]))
+        "votes add up")
     (is (= m (s/join m "nope" :ch "u")))))
 
 (deftest ops-are-applied-and-logged

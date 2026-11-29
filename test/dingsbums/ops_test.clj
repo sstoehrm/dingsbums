@@ -1,5 +1,5 @@
 (ns dingsbums.ops-test
-  (:require [clojure.test :refer [deftest is]]
+  (:require [clojure.test :refer [deftest is testing]]
             [dingsbums.ops :as ops]))
 
 (def a {:id "a" :kind :sticky :x 0 :y 0 :w 10 :h 10})
@@ -109,3 +109,24 @@
   (is (not (ops/timer? {:ends 5})) "a duration")
   (is (not (ops/timer? [:duration 1000])))
   (is (not (ops/timer? nil))))
+
+(deftest sticky-votes
+  (is (ops/valid-object? (assoc a :up 3 :down 0)))
+  (doseq [bad [-1 1.5 ##NaN "3"]]
+    (is (not (ops/valid-object? (assoc a :up bad))) (pr-str bad)))
+  (testing "a vote adds one, to stickies only"
+    (is (= 1 (get-in (ops/vote objs ["a" :up]) ["a" :up])))
+    (is (= 3 (get-in (ops/vote {"a" (assoc a :down 2)} ["a" :down]) ["a" :down])))
+    (is (= objs (ops/vote objs ["b" :up])) "not a sticky")
+    (is (= objs (ops/vote objs ["gone" :up]))))
+  (testing "the op"
+    (is (ops/op? [:op/vote ["a" :up]]))
+    (is (ops/op? [:op/vote ["a" :down]]))
+    (is (not (ops/op? [:op/vote ["a" :sideways]])))
+    (is (not (ops/op? [:op/vote ["a"]])))
+    (is (not (ops/op? [:op/vote [1 :up]]))))
+  (testing "votes change only by votes: an upsert keeps the counts there are"
+    (let [voted {"a" (assoc a :up 5 :down 1)}]
+      (is (= (assoc a :text "new" :up 5 :down 1) (get (ops/upsert voted [(assoc a :text "new")]) "a")))
+      (is (= (assoc a :up 5 :down 1) (get (ops/upsert voted [(assoc a :up 2)]) "a")) "a stale count")
+      (is (= (assoc a :up 2) (get (ops/upsert {} [(assoc a :up 2)]) "a")) "a new one (an undone delete) brings its own"))))

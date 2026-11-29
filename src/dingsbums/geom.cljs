@@ -95,6 +95,27 @@
   [objects]
   (sort-by (juxt layer #(:z % 0)) (vals objects)))
 
+(defn- vote-size "The height of a sticky's vote buttons." [{:keys [w h]}] (* 0.13 (min w h)))
+(defn- vote-gap [o] (* 0.4 (vote-size o)))
+
+(defn vote-buttons
+  "{:up rect :down rect}: a sticky's ▲ and ▼ buttons, side by side in its
+  bottom right corner, in proportion to it."
+  [{:keys [x y w h] :as o}]
+  (let [s (vote-size o) gap (vote-gap o) bw (* 2.6 s)
+        by (- (+ y h) gap s)
+        dx (- (+ x w) gap bw)]
+    {:up {:x (- dx gap bw) :y by :w bw :h s} :down {:x dx :y by :w bw :h s}}))
+
+(defn vote-at "The vote button of sticky o at p, :up or :down, or nil." [o p]
+  (some (fn [[k r]] (when (inside? r p) k)) (vote-buttons o)))
+
+(defn text-rect
+  "The part of o its text goes in: a sticky's ends above its vote buttons."
+  [{:keys [kind] :as o}]
+  (cond-> (select-keys o [:x :y :w :h])
+    (= :sticky kind) (update :h - (vote-size o) (vote-gap o))))
+
 (defn- seg-dist
   "Distance from p to the segment a–b."
   [[px py] [ax ay] [bx by]]

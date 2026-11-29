@@ -33,6 +33,11 @@
          (set (map (fn [[id e]] [id (:what e)]) (log/entries objs {} [:op/delete ["a" "nope"]] "Ada" 1000))))
       "the connections go with it"))
 
+(deftest what-a-vote-did
+  (is (= [:voted-up] (whats objs {} [:op/vote ["a" :up]])))
+  (is (= [:voted-down] (whats objs {} [:op/vote ["a" :down]])))
+  (is (= [] (whats objs {} [:op/vote ["b" :up]])) "not a sticky: nothing happened"))
+
 (deftest repeats-are-left-out-for-a-minute
   (let [lg (log/add {} (log/entries objs {} [:op/patch [{:id "a" :x 5}]] "Ada" 1000))]
     (testing "a drag sends many patches: one entry"

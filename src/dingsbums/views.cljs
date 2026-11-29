@@ -360,13 +360,14 @@
 
 (defc text-editor [] [editing [:editing] objects [:objects] cam [:camera]
                       o (get objects (:id editing))
+                      r (geom/text-rect o)
                       draft (or (:draft editing) "")
                       zoom (:zoom cam)
                       pos (geom/world->screen cam [(:x o) (:y o)])
                       pad (geom/text-padding (:kind o))
-                      size (:size (board/fit draft (:w o) (:h o) pad))
+                      size (:size (board/fit draft (:w r) (:h r) pad))
                       style {:left (str (first pos) "px") :top (str (second pos) "px")
-                             :width (str (* zoom (:w o)) "px") :height (str (* zoom (:h o)) "px")
+                             :width (str (* zoom (:w r)) "px") :height (str (* zoom (:h r)) "px")
                              :font-family board/font-family :font-size (str (* zoom size) "px") :padding (str (* zoom pad) "px")
                              :color (or (model/text-color objects o) "var(--text-strong)")}]
   [:textarea.text-editor {:style style :value draft :ref focus!

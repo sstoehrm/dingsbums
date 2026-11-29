@@ -193,6 +193,17 @@
              (* 1000 (reduce (fn [acc n] (+ (* 60 acc) (js/parseInt n 10))) 0 (str/split s #":"))))]
     (when (and ms (< 0 ms (inc ops/max-duration))) ms)))
 
+(defn- keep-live
+  "changes with what changes outside the undo history as it is in objects:
+  undo and redo set things back, not the votes on a sticky."
+  [objects changes]
+  (into {} (map (fn [[id o]]
+                  (let [cur (get objects id)]
+                    [id (if (and o cur (= :sticky (:kind o)))
+                          (merge (apply dissoc o ops/vote-keys) (select-keys cur ops/vote-keys))
+                          o)])))
+        changes))
+
 (defn- step-up
   "v with each selected object one place up, past the unselected one above it."
   [v sel?]
@@ -286,7 +297,7 @@
 
 (defn- step [db from to k]
   (if-let [e (peek (get-in db [:history from]))]
-    (let [changes (k e)]
+    (let [changes (keep-live (:objects db) (k e))]
       [(-> db
            (update-in [:history from] pop)
            (update-in [:history to] (fnil conj []) e)

@@ -30,7 +30,7 @@
 (def send-interval 33)
 (def hit-px 6)
 (def max-image-chars 15000000)
-(def remote-events #{:op/upsert :op/patch :op/delete :session/snapshot :session/missing
+(def remote-events #{:op/upsert :op/patch :op/delete :op/vote :session/snapshot :session/missing
                      :presence/roster :presence/update :presence/left :log/all :log/add :timer/state})
 (def creating-tools #{:text :frame :shape :sticky :dot :counter :scale-x :scale-xy})
 
@@ -172,6 +172,7 @@
 (defn remote-upsert [db objs] {:db (update db :objects ops/upsert objs)})
 (defn remote-patch [db patches] {:db (update db :objects ops/patch patches)})
 (defn remote-delete [db ids] {:db (prune (update db :objects ops/delete ids))})
+(defn remote-vote [db v] {:db (update db :objects ops/vote v)})
 
 ;; who is here: the server tells me my id and colour and everyone's presence
 
@@ -196,7 +197,7 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted"})
+   :changed "changed" :deleted "deleted" :voted-up "voted up" :voted-down "voted down"})
 
 (defn log-label [what] (log-labels what (name what)))
 
@@ -387,10 +388,25 @@
             (assoc db :selection (if shift? sel #{})
                       :drag {:type :band :start p :current p :shift? shift?})))))))
 
-(defn pointer-down [db {:keys [button] :as e}]
+(defn- vote-target
+  "[id dir] of the sticky vote button at p, when a click there votes: with
+  the Select tool, unless it is on a resize handle."
+  [db p]
+  (let [hit (hit-at db p)]
+    (when (and (= :select (:tool db)) (= :sticky (:kind hit)) (not (resize-target db p)))
+      (when-let [dir (geom/vote-at hit p)] [(:id hit) dir]))))
+
+(defn pointer-down
+  "A press: on a sticky's ▲ or ▼ a vote for everyone, as many as you click,
+  and nothing to undo; else it selects, drags or creates."
+  [db {:keys [button] :as e}]
   (when (<= button 1)
-    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))]
-      (with-ops (press db e (world db e)) ops))))
+    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))
+          p (world db e)
+          v (when (and (= button 0) (not (:space? db))) (vote-target db p))]
+      (if v
+        (with-ops (update db :objects ops/vote v) (conj ops [:op/vote v]))
+        (with-ops (press db e p) ops)))))
 
 (defn grip-down
   "A press on the selection toolbar's grip: moves the selection like a drag on it,
@@ -485,8 +501,8 @@
         {:db db}))))
 
 (defn dblclick [db e]
-  (let [hit (hit-at db (world db e))]
-    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)))
+  (let [p (world db e) hit (hit-at db p)]
+    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)) (not (vote-target db p)))
       {:db (assoc db :selection #{(:id hit)} :editing {:id (:id hit) :draft (:text hit "")})})))
 
 ;; text editing
@@ -704,9 +720,10 @@
     (first (remove (fn [d] (some #(on? d %) os)) (iterate #(+ % step) step)))))
 
 (defn paste-objects
-  "Pastes copied objects as new ones: fresh ids and groups, unlocked, on top,
-  connections only between pasted objects. Beside the originals while they are
-  in view (pasting again steps further), else in the middle of the view."
+  "Pastes copied objects as new ones: fresh ids and groups, unlocked,
+  stickies without votes, on top, connections only between pasted objects.
+  Beside the originals while they are in view (pasting again steps further),
+  else in the middle of the view."
   [db os]
   (when (= :board (:route db))
     (let [shapes (filter #(and (not= :connection (:kind %)) (every? (fn [k] (js/isFinite (k %))) [:x :y :w :h])) os)
@@ -727,7 +744,7 @@
               z (model/next-z objects)
               copies (map-indexed
                       (fn [i o]
-                        (cond-> (-> o (dissoc :locked?) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i)))
+                        (cond-> (-> (apply dissoc o :locked? ops/vote-keys) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i)))
                           (:x o) (assoc :x (+ (:x o) dx) :y (+ (:y o) dy))
                           (:group o) (update :group fresh)
                           (:from o) (assoc :from (fresh (:from o)) :to (fresh (:to o)))))
@@ -848,6 +865,7 @@
                 :op/upsert remote-upsert
                 :op/patch remote-patch
                 :op/delete remote-delete
+                :op/vote remote-vote
                 :tube/connected tube-connected
                 :tube/disconnected tube-disconnected
                 :presence/roster presence-roster

@@ -30,7 +30,7 @@
   (when-exists m sid (fn [m]
                        (let [{:keys [objects log]} (get m sid)
                              es (log/entries objects log ev by now)
-                             objects ((case op :op/upsert ops/upsert :op/patch ops/patch :op/delete ops/delete)
+                             objects ((case op :op/upsert ops/upsert :op/patch ops/patch :op/delete ops/delete :op/vote ops/vote)
                                       objects arg)]
                          (update m sid assoc
                                  ;; only a delete adds a deleted object's log
