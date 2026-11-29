@@ -18,8 +18,8 @@
   (is (= {:x 90 :y 50 :zoom 2} (g/pan cam 20 0)) "dragging right by 20px moves the camera 10 world units left"))
 
 (def objs {"f" {:id "f" :kind :frame :x 0 :y 0 :w 500 :h 500 :z 9}
-           "r" {:id "r" :kind :shape :shape :rect :x 10 :y 10 :w 100 :h 100 :z 1}
-           "c" {:id "c" :kind :shape :shape :circle :x 200 :y 10 :w 100 :h 100 :z 2}
+           "r" {:id "r" :kind :shape :shape :rect :x 10 :y 10 :w 100 :h 100 :z 1 :fill "#e57373"}
+           "c" {:id "c" :kind :shape :shape :circle :x 200 :y 10 :w 100 :h 100 :z 2 :fill "#e57373"}
            "s" {:id "s" :kind :sticky :x 50 :y 50 :w 100 :h 100 :z 3}
            "rc" {:id "rc" :kind :connection :from "r" :to "c" :z 4}})
 
@@ -30,10 +30,61 @@
   (is (= "s" (:id (g/hit objs [60 60] 3))) "topmost wins")
   (is (= "r" (:id (g/hit objs [20 20] 3))))
   (is (= "c" (:id (g/hit objs [250 60] 3))) "inside the circle")
-  (is (= "f" (:id (g/hit objs [205 15] 3))) "circle's bbox corner misses it; the frame below catches it")
+  (is (nil? (g/hit objs [205 15] 3)) "circle's bbox corner misses it, and the frame is hit only at its edge")
+  (is (= "f" (:id (g/hit objs [2 300] 3))) "the frame's edge")
   (is (= "rc" (:id (g/hit objs [170 61] 3))) "near the connection line")
-  (is (= "f" (:id (g/hit objs [170 70] 3))) "too far from the line")
+  (is (nil? (g/hit objs [170 70] 3)) "too far from the line")
   (is (nil? (g/hit objs [600 600] 3))))
+
+(defn- hit-id [o p] (:id (g/hit {(:id o) o} p 3)))
+
+(deftest see-through-objects-are-hit-near-their-outline
+  (testing "frames, measuring boxes and unfilled rects: the border, either side"
+    (doseq [o [{:kind :frame} {:kind :counter} {:kind :scale-x} {:kind :scale-xy} {:kind :shape :shape :rect}]
+            :let [o (merge {:id "o" :x 0 :y 0 :w 200 :h 100 :z 1} o)]]
+      (is (= "o" (hit-id o [2 50])) (:kind o))
+      (is (= "o" (hit-id o [-2 50])) "just outside")
+      (is (= "o" (hit-id o [100 98])) "the bottom")
+      (is (= "o" (hit-id o [201 101])) "a corner")
+      (is (nil? (hit-id o [100 50])) "the inside is see-through")
+      (is (nil? (hit-id o [100 -5])) "beyond the tolerance")))
+  (let [rect {:id "r" :kind :shape :shape :rect :x 0 :y 0 :w 200 :h 100 :z 1}]
+    (is (= "r" (hit-id (assoc rect :fill "#000000") [100 50])) "a filled shape is hit inside")
+    (is (= "s" (:id (g/hit {"r" (assoc rect :z 2) "s" {:id "s" :kind :sticky :x 50 :y 25 :w 100 :h 50 :z 1}}
+                           [100 50] 3)))
+        "a press inside an unfilled shape reaches what is below"))
+  (testing "an unfilled circle: near its outline"
+    (let [o {:id "c" :kind :shape :shape :circle :x 0 :y 0 :w 400 :h 60 :z 1}
+          ;; the outline point at 60° from the center, and its outward normal
+          t (/ js/Math.PI 3)
+          [qx qy] [(+ 200 (* 200 (js/Math.cos t))) (+ 30 (* 30 (js/Math.sin t)))]
+          nx (/ (js/Math.cos t) 200) ny (/ (js/Math.sin t) 30)
+          n (js/Math.hypot nx ny)
+          at (fn [d] [(+ qx (* d (/ nx n))) (+ qy (* d (/ ny n)))])]
+      (is (= "c" (hit-id o [200 1])) "the top")
+      (is (= "c" (hit-id o [-2 30])) "just outside the left end")
+      (is (= "c" (hit-id o (at 0))) "an oblique point")
+      (is (= "c" (hit-id o (at 2.5))))
+      (is (= "c" (hit-id o (at -2.5))))
+      (is (nil? (hit-id o (at 6))) "twice the tolerance out")
+      (is (nil? (hit-id o (at -6))) "twice the tolerance in")
+      (is (nil? (hit-id o [200 30])) "the center")
+      (is (nil? (hit-id o [395 55])) "the bbox corner")
+      (is (= "c" (hit-id (assoc o :fill "#000000") [200 30])) "filled: hit inside")))
+  (testing "an unfilled star or arrow: near its edges"
+    (let [star {:id "s" :kind :shape :shape :star :x 0 :y 0 :w 100 :h 100 :z 1}
+          inner (nth (g/shape-points star) 1)
+          arrow {:id "a" :kind :shape :shape :arrow :x 0 :y 0 :w 100 :h 100 :z 1}]
+      (is (= "s" (hit-id star [50 1])) "the top point")
+      (is (= "s" (hit-id star inner)) "an inner corner")
+      (is (nil? (hit-id star [50 50])) "the center")
+      (is (nil? (hit-id star [5 5])) "inside its bbox, outside the star")
+      (is (= "s" (hit-id (assoc star :fill "#000000") [50 50])) "filled: as before")
+      (is (= "a" (hit-id arrow [99 50])) "the tip")
+      (is (= "a" (hit-id arrow [30 31])) "the shaft's edge")
+      (is (= "a" (hit-id arrow [1 50])) "the tail: the edge closing the polygon")
+      (is (nil? (hit-id arrow [30 50])) "inside the shaft")
+      (is (nil? (hit-id arrow [90 10])) "inside its bbox, outside the arrow"))))
 
 (deftest backdrop-is-the-filled-object-under-a-text
   (let [sticky {:id "s" :kind :sticky :x 0 :y 0 :w 200 :h 200 :z 1}
@@ -57,7 +108,27 @@
     (is (= {:x 0 :y 0 :w 150 :h 80} (g/resize o :se [150 80])))
     (is (= {:x -10 :y -10 :w 110 :h 60} (g/resize o :nw [-10 -10])))
     (is (= {:x 0 :y 0 :w 20 :h 20} (g/resize o :se [-50 -50])) "min 20×20, opposite corner fixed")
-    (is (= {:x 80 :y 30 :w 20 :h 20} (g/resize o :nw [500 500])))))
+    (is (= {:x 80 :y 30 :w 20 :h 20} (g/resize o :nw [500 500]))))
+  (testing "only images have handles on their edges"
+    (is (= #{:nw :ne :sw :se} (set (keys (g/handles {:kind :sticky :x 0 :y 0 :w 100 :h 50})))))
+    (is (= #{:nw :ne :sw :se :n :e :s :w} (set (keys (g/handles {:kind :image :x 0 :y 0 :w 100 :h 50})))))
+    (is (= [100 25] (:e (g/handles {:kind :image :x 0 :y 0 :w 100 :h 50}))))
+    (is (= :e (g/handle-at {:kind :image :x 0 :y 0 :w 100 :h 50} [101 26] 4)))
+    (is (nil? (g/handle-at {:kind :sticky :x 0 :y 0 :w 100 :h 50} [101 26] 4)) "not on a sticky"))
+  (let [img {:kind :image :x 0 :y 0 :w 100 :h 50}]
+    (testing "an image's corners keep its aspect ratio, the opposite corner fixed"
+      (is (= {:kind :image :x 0 :y 0 :w 200 :h 100} (g/resize img :se [200 60])) "the larger change wins")
+      (is (= {:kind :image :x 0 :y 0 :w 300 :h 150} (g/resize img :se [120 150])))
+      (is (= {:kind :image :x -100 :y -50 :w 200 :h 100} (g/resize img :nw [-100 -10])))
+      (is (= {:kind :image :x 0 :y -50 :w 200 :h 100} (g/resize img :ne [200 0])))
+      (is (= {:kind :image :x 50 :y 0 :w 50 :h 25} (g/resize img :sw [50 10])) "smaller")
+      (is (= {:kind :image :x 0 :y 0 :w 40 :h 20} (g/resize img :se [-50 -50])) "no side below 20"))
+    (testing "its edges stretch one side, the opposite edge fixed"
+      (is (= {:kind :image :x 0 :y 0 :w 180 :h 50} (g/resize img :e [180 999])))
+      (is (= {:kind :image :x -30 :y 0 :w 130 :h 50} (g/resize img :w [-30 999])))
+      (is (= {:kind :image :x 0 :y 0 :w 100 :h 90} (g/resize img :s [999 90])))
+      (is (= {:kind :image :x 0 :y 10 :w 100 :h 40} (g/resize img :n [999 10])))
+      (is (= {:kind :image :x 0 :y 30 :w 100 :h 20} (g/resize img :n [999 45])) "min 20"))))
 
 (deftest rects
   (is (= {:x 10 :y 5 :w 20 :h 15} (g/rect-from-points [30 20] [10 5])))
@@ -98,7 +169,8 @@
         "a dot on the corner two boxes share counts in one only")
     (is (= ["m" "d1"] (map :id (g/draw-order (select-keys os ["m" "d1"])))) "boxes draw below the dots, like frames")
     (is (= "d1" (:id (g/hit os [20 150] 3))))
-    (is (= "m" (:id (g/hit os [11 141] 3))) "a dot is round: its bbox corner misses it")))
+    (is (nil? (g/hit os [11 141] 3)) "a dot is round: its bbox corner misses it")
+    (is (= "m" (:id (g/hit os [1 141] 3))) "the box is hit near its edge")))
 
 (deftest hidden-boxes-hide-the-others-dots
   (let [box {:id "m" :kind :counter :x 0 :y 0 :w 100 :h 100 :z 1 :hidden? true}
@@ -115,6 +187,6 @@
     (let [shown (assoc-in os ["m" :hidden?] false)]
       (is (identical? shown (g/visible-objects shown "me")) "shown: everything, the same map"))
     (is (= #{"theirs" "nobody" "line"} (g/hidden-ids os "me")))
-    (is (= "m" (:id (g/hit (g/visible-objects os "me") [50 50] 3))) "a hidden dot is not hit, the box is")
+    (is (nil? (g/hit (g/visible-objects os "me") [50 50] 3)) "a hidden dot is not hit; the box only near its outline")
     (is (= ["mine"] (filter #{"mine" "theirs" "nobody"} (g/ids-in-rect (g/visible-objects os "me") {:x 0 :y 0 :w 99 :h 99})))
         "nor band selected")))
