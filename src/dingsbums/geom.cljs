@@ -159,26 +159,51 @@
 
 ;; handles
 
-(defn handles [{:keys [x y w h]}]
-  {:nw [x y] :ne [(+ x w) y] :sw [x (+ y h)] :se [(+ x w) (+ y h)]})
+(def corners #{:nw :ne :sw :se})
+
+(defn handles
+  "The resize handles of o, {k [x y]}: its corners, and on an image the middle
+  of each edge too (a corner keeps its aspect ratio, an edge stretches it)."
+  [{:keys [x y w h kind]}]
+  (cond-> {:nw [x y] :ne [(+ x w) y] :sw [x (+ y h)] :se [(+ x w) (+ y h)]}
+    (= :image kind) (assoc :n [(+ x (/ w 2)) y] :e [(+ x w) (+ y (/ h 2))]
+                           :s [(+ x (/ w 2)) (+ y h)] :w [x (+ y (/ h 2))])))
 
 (defn handle-at
-  "The corner of rect within tol of p, or nil."
-  [rect [px py] tol]
+  "The handle of o within tol of p, or nil; corners first."
+  [o [px py] tol]
   (some (fn [[k [hx hy]]] (when (and (<= (abs* (- px hx)) tol) (<= (abs* (- py hy)) tol)) k))
-        (handles rect)))
+        (sort-by (comp not corners key) (handles o))))
+
+(defn- keep-aspect
+  "r (o resized freely by corner k) scaled to o's aspect ratio by the larger
+  of its two changes, no side below min-size, the opposite corner fixed."
+  [o k r]
+  (let [{:keys [x y w h]} o
+        s (max (/ (:w r) w) (/ (:h r) h) (/ min-size (min w h)))
+        w' (* w s) h' (* h s)]
+    (assoc o :x (if (#{:nw :sw} k) (- (+ x w) w') x) :y (if (#{:nw :ne} k) (- (+ y h) h') y) :w w' :h h')))
 
 (defn resize
-  "o with corner k dragged to [px py]; the opposite corner stays, min 20×20."
+  "o with handle k dragged to [px py], min 20×20: a corner moves two edges, the
+  opposite corner stays, and an image keeps its aspect ratio; an edge handle
+  moves that edge only."
   [o k [px py]]
   (let [{:keys [x y w h]} o
         x2 (+ x w) y2 (+ y h)
+        left #(min px (- x2 min-size)) top #(min py (- y2 min-size))
+        right #(max px (+ x min-size)) bottom #(max py (+ y min-size))
         [nx1 ny1 nx2 ny2] (case k
-                            :nw [(min px (- x2 min-size)) (min py (- y2 min-size)) x2 y2]
-                            :ne [x (min py (- y2 min-size)) (max px (+ x min-size)) y2]
-                            :sw [(min px (- x2 min-size)) y x2 (max py (+ y min-size))]
-                            :se [x y (max px (+ x min-size)) (max py (+ y min-size))])]
-    (assoc o :x nx1 :y ny1 :w (- nx2 nx1) :h (- ny2 ny1))))
+                            :nw [(left) (top) x2 y2]
+                            :ne [x (top) (right) y2]
+                            :sw [(left) y x2 (bottom)]
+                            :se [x y (right) (bottom)]
+                            :n [x (top) x2 y2]
+                            :s [x y x2 (bottom)]
+                            :w [(left) y x2 y2]
+                            :e [x y (right) y2])
+        r (assoc o :x nx1 :y ny1 :w (- nx2 nx1) :h (- ny2 ny1))]
+    (if (and (= :image (:kind o)) (corners k)) (keep-aspect o k r) r)))
 
 ;; shapes
 
