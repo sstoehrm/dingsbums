@@ -213,6 +213,12 @@
     (let [fx (drag (assoc with-objs :selection #{"a"}) [100 100] [150 120])]
       (is (= {:x 0 :y 0 :w 150 :h 120} (select-keys (get-in fx [:db :objects "a"]) [:x :y :w :h])))
       (is (= 1 (count (get-in fx [:db :history :undo]))))))
+  (testing "an image: its corner keeps the aspect ratio, its edge stretches it"
+    (let [db (assoc board :objects {"i" {:id "i" :kind :image :x 0 :y 0 :w 100 :h 50 :src "data:image/png;base64,AA"}}
+                    :selection #{"i"})]
+      (is (= [0 0 200 100] ((juxt :x :y :w :h) (get-in (drag db [100 50] [200 60]) [:db :objects "i"]))))
+      (is (= [0 0 160 50] ((juxt :x :y :w :h) (get-in (drag db [100 25] [160 70]) [:db :objects "i"]))))
+      (is (= [0 0 100 80] ((juxt :x :y :w :h) (get-in (drag db [50 50] [90 80]) [:db :objects "i"]))))))
   (testing "a dot has no handles: dots in a vote stay alike"
     (let [db (assoc board :objects {"d" {:id "d" :kind :dot :x 0 :y 0 :w 20 :h 20}} :selection #{"d"})]
       (is (= [20 20] ((juxt :w :h) (get-in (drag db [20 20] [60 60]) [:db :objects "d"])))))))

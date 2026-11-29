@@ -55,6 +55,8 @@ can't think of right now. That's what a whiteboard is full of.
   small objects or when zoomed far out, where the resize handles cover them.
 - The arrow keys move a selection by one unit, with Shift by ten; holding a
   key is one step to undo.
+- Resizing an image by a corner keeps its aspect ratio; the handles in the
+  middle of its edges stretch it.
 - Paste images and text straight onto the board. SVG, as a file or as
   markup, lands as a picture that stays sharp at any zoom.
 - Copy and paste (Ctrl+C, Ctrl+V) whatever is selected, images included, also

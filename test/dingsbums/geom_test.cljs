@@ -57,7 +57,27 @@
     (is (= {:x 0 :y 0 :w 150 :h 80} (g/resize o :se [150 80])))
     (is (= {:x -10 :y -10 :w 110 :h 60} (g/resize o :nw [-10 -10])))
     (is (= {:x 0 :y 0 :w 20 :h 20} (g/resize o :se [-50 -50])) "min 20×20, opposite corner fixed")
-    (is (= {:x 80 :y 30 :w 20 :h 20} (g/resize o :nw [500 500])))))
+    (is (= {:x 80 :y 30 :w 20 :h 20} (g/resize o :nw [500 500]))))
+  (testing "only images have handles on their edges"
+    (is (= #{:nw :ne :sw :se} (set (keys (g/handles {:kind :sticky :x 0 :y 0 :w 100 :h 50})))))
+    (is (= #{:nw :ne :sw :se :n :e :s :w} (set (keys (g/handles {:kind :image :x 0 :y 0 :w 100 :h 50})))))
+    (is (= [100 25] (:e (g/handles {:kind :image :x 0 :y 0 :w 100 :h 50}))))
+    (is (= :e (g/handle-at {:kind :image :x 0 :y 0 :w 100 :h 50} [101 26] 4)))
+    (is (nil? (g/handle-at {:kind :sticky :x 0 :y 0 :w 100 :h 50} [101 26] 4)) "not on a sticky"))
+  (let [img {:kind :image :x 0 :y 0 :w 100 :h 50}]
+    (testing "an image's corners keep its aspect ratio, the opposite corner fixed"
+      (is (= {:kind :image :x 0 :y 0 :w 200 :h 100} (g/resize img :se [200 60])) "the larger change wins")
+      (is (= {:kind :image :x 0 :y 0 :w 300 :h 150} (g/resize img :se [120 150])))
+      (is (= {:kind :image :x -100 :y -50 :w 200 :h 100} (g/resize img :nw [-100 -10])))
+      (is (= {:kind :image :x 0 :y -50 :w 200 :h 100} (g/resize img :ne [200 0])))
+      (is (= {:kind :image :x 50 :y 0 :w 50 :h 25} (g/resize img :sw [50 10])) "smaller")
+      (is (= {:kind :image :x 0 :y 0 :w 40 :h 20} (g/resize img :se [-50 -50])) "no side below 20"))
+    (testing "its edges stretch one side, the opposite edge fixed"
+      (is (= {:kind :image :x 0 :y 0 :w 180 :h 50} (g/resize img :e [180 999])))
+      (is (= {:kind :image :x -30 :y 0 :w 130 :h 50} (g/resize img :w [-30 999])))
+      (is (= {:kind :image :x 0 :y 0 :w 100 :h 90} (g/resize img :s [999 90])))
+      (is (= {:kind :image :x 0 :y 10 :w 100 :h 40} (g/resize img :n [999 10])))
+      (is (= {:kind :image :x 0 :y 30 :w 100 :h 20} (g/resize img :n [999 45])) "min 20"))))
 
 (deftest rects
   (is (= {:x 10 :y 5 :w 20 :h 15} (g/rect-from-points [30 20] [10 5])))
