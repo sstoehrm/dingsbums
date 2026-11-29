@@ -758,9 +758,13 @@
 
 (defn timer-received
   "The board's timer as the server has it. Running, the time field is off:
-  what I was typing in it goes."
+  what I was typing in it goes. Another run than the one I know: I haven't
+  seen it run yet (:now 0), so if it already ran out, back online or
+  reloaded, it chimes only within chime-grace; the next tick sets :now."
   [db t]
-  {:db (cond-> (assoc db :timer t) (:ends t) (assoc :timer-draft nil))})
+  {:db (cond-> (assoc db :timer t)
+         (:ends t) (assoc :timer-draft nil)
+         (not= (:ends t) (:ends (:timer db))) (assoc :now 0))})
 
 (defn- timer-change
   "db with timer t, sent to the server; nil when t is the timer as it is."

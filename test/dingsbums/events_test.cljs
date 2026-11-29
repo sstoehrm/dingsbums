@@ -758,7 +758,16 @@
         (let [fx (ev/clock-tick joined 304000)]
           (is (nil? (:timer/chime fx)))
           (is (= 304000 (get-in fx [:db :now])) "shows 0:00")
-          (is (nil? (ev/clock-tick (:db fx) 304250)) "and stays quiet"))))))
+          (is (nil? (ev/clock-tick (:db fx) 304250)) "and stays quiet"))))
+    (testing "back online after a run I missed, with the time of an older one: quiet too"
+      (let [back (:db (ev/timer-received (assoc board :now 5000) {:duration 60000 :ends 900000}))]
+        (is (nil? (:timer/chime (ev/clock-tick back 2000000))))))
+    (testing "a run started elsewhere while I watch chimes at its end"
+      (let [db (:db (ev/timer-received (assoc board :now 5000) {:duration 60000 :ends 900000}))
+            db (:db (ev/clock-tick db 841000))]
+        (is (true? (:timer/chime (ev/clock-tick db 960000))))))
+    (testing "my own start coming back keeps the time"
+      (is (= 1000 (get-in (ev/timer-received db running) [:db :now]))))))
 
 (deftest sticky-voting
   (let [db (assoc with-objs :online? true)
