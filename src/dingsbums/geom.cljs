@@ -95,6 +95,22 @@
   [objects]
   (sort-by (juxt layer #(:z % 0)) (vals objects)))
 
+;; shapes
+
+(defn shape-points
+  "Polygon corners of a :star or :arrow filling the object's rect."
+  [{:keys [x y w h shape]}]
+  (case shape
+    :star (let [[cx cy] (center {:x x :y y :w w :h h})]
+            (vec (for [i (range 10)]
+                   (let [r (if (even? i) 1 0.4)
+                         a (- (* i (/ js/Math.PI 5)) (/ js/Math.PI 2))]
+                     [(+ cx (* r (/ w 2) (js/Math.cos a))) (+ cy (* r (/ h 2) (js/Math.sin a)))]))))
+    :arrow [[x (+ y (* 0.3 h))] [(+ x (* 0.6 w)) (+ y (* 0.3 h))] [(+ x (* 0.6 w)) y]
+            [(+ x w) (+ y (/ h 2))]
+            [(+ x (* 0.6 w)) (+ y h)] [(+ x (* 0.6 w)) (+ y (* 0.7 h))] [x (+ y (* 0.7 h))]]
+    nil))
+
 (defn- seg-dist
   "Distance from p to the segment a–b."
   [[px py] [ax ay] [bx by]]
@@ -103,10 +119,36 @@
         t (if (zero? len2) 0 (-> (/ (+ (* (- px ax) dx) (* (- py ay) dy)) len2) (max 0) (min 1)))]
     (js/Math.sqrt (+ (sq (- px (+ ax (* t dx)))) (sq (- py (+ ay (* t dy))))))))
 
+(defn- see-through?
+  "Frames, measuring boxes and shapes without a fill: the board shows through them."
+  [{:keys [kind fill]}]
+  (or (= :frame kind) (box-kinds kind) (and (= :shape kind) (nil? fill))))
+
+(defn- ellipse-dist
+  "Roughly how far p is from the outline of the ellipse filling o's rect:
+  exact on it, close enough near it."
+  [o [px py]]
+  (let [[cx cy] (center o)
+        a (/ (:w o) 2) b (/ (:h o) 2)
+        dx (- px cx) dy (- py cy)
+        f (+ (sq (/ dx a)) (sq (/ dy b)) -1)
+        g (* 2 (js/Math.hypot (/ dx (sq a)) (/ dy (sq b))))]
+    (if (zero? g) js/Infinity (/ (abs* f) g))))
+
+(defn- outline-dist
+  "How far p is from o's outline: its ellipse, star or arrow, else its rect."
+  [{:keys [x y w h shape] :as o} p]
+  (if (= :circle shape)
+    (ellipse-dist o p)
+    (let [pts (or (shape-points o) [[x y] [(+ x w) y] [(+ x w) (+ y h)] [x (+ y h)]])]
+      (apply min (map #(seg-dist p %1 %2) pts (rest (cycle pts)))))))
+
 (defn- hit? [objects o [px py :as p] tol]
   (cond
     (= :connection (:kind o))
     (when-let [[a b] (endpoints objects o)] (<= (seg-dist p a b) tol))
+
+    (see-through? o) (<= (outline-dist o p) tol)
 
     (or (= :dot (:kind o)) (and (= :shape (:kind o)) (= :circle (:shape o))))
     (let [[cx cy] (center o)]
@@ -115,7 +157,8 @@
     :else (inside? o p)))
 
 (defn hit
-  "The topmost object at world point p, or nil; tol is the connection tolerance in world units."
+  "The topmost object at world point p, or nil. Connections, frames, measuring
+  boxes and unfilled shapes count only within tol (world units) of their line."
   [objects p tol]
   (->> (draw-order objects) reverse (filter #(hit? objects % p tol)) first))
 
@@ -179,22 +222,6 @@
                             :sw [(min px (- x2 min-size)) y x2 (max py (+ y min-size))]
                             :se [x y (max px (+ x min-size)) (max py (+ y min-size))])]
     (assoc o :x nx1 :y ny1 :w (- nx2 nx1) :h (- ny2 ny1))))
-
-;; shapes
-
-(defn shape-points
-  "Polygon corners of a :star or :arrow filling the object's rect."
-  [{:keys [x y w h shape]}]
-  (case shape
-    :star (let [[cx cy] (center {:x x :y y :w w :h h})]
-            (vec (for [i (range 10)]
-                   (let [r (if (even? i) 1 0.4)
-                         a (- (* i (/ js/Math.PI 5)) (/ js/Math.PI 2))]
-                     [(+ cx (* r (/ w 2) (js/Math.cos a))) (+ cy (* r (/ h 2) (js/Math.sin a)))]))))
-    :arrow [[x (+ y (* 0.3 h))] [(+ x (* 0.6 w)) (+ y (* 0.3 h))] [(+ x (* 0.6 w)) y]
-            [(+ x w) (+ y (/ h 2))]
-            [(+ x (* 0.6 w)) (+ y h)] [(+ x (* 0.6 w)) (+ y (* 0.7 h))] [x (+ y (* 0.7 h))]]
-    nil))
 
 ;; text
 

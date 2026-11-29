@@ -68,6 +68,8 @@ can't think of right now. That's what a whiteboard is full of.
 - Hand mode (the hand beside the zoom, or H) for a mouse: drag the empty canvas to
   pan, the wheel zooms, Shift- or Ctrl-drag draws a selection box (Shift adds
   to the selection). This browser remembers it.
+- Frames, boxes and shapes without a fill are grabbed by their outline;
+  inside one you pan (hand mode) or draw a selection box.
 - Keys for the tools: V select, T text, F frame, S shapes (again: the next
   shape), N sticky note, L connection, D dot, C counting box, X scale, Y
   two-axis scale. Picking the active tool again, by key
