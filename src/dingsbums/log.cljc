@@ -12,7 +12,7 @@
 
 (def actions #{:created :restored :edited :filled :coloured :locked :unlocked :grouped :ungrouped
                :reordered :moved :resized :changed :deleted
-               :timed :started :stopped :reset})
+               :timed :started :stopped :reset :voted-up :voted-down})
 
 (defn- changed? [old new ks] (some #(not= (get old %) (get new %)) ks))
 
@@ -81,7 +81,9 @@
   (let [done (case op
                :op/upsert (for [o arg w (upserted (get objects (:id o)) o (seq (get log (:id o))))] [(:id o) w])
                :op/patch (for [p arg :let [o (get objects (:id p))] :when o w (geometry o (merge o p))] [(:id p) w])
-               :op/delete (for [id (ops/cascade-ids objects arg) :when (contains? objects id)] [id :deleted]))]
+               :op/delete (for [id (ops/cascade-ids objects arg) :when (contains? objects id)] [id :deleted])
+               :op/vote (let [[id dir] arg]
+                          (when (= :sticky (:kind (get objects id))) [[id (if (= :up dir) :voted-up :voted-down)]])))]
     (first (reduce (fn [[es lg] [id w]]
                      (let [e {:at now :by by :what w}]
                        (if (repeat? lg id e) [es lg] [(conj es [id e]) (add lg [[id e]])])))

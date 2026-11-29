@@ -277,3 +277,11 @@
           db3 (update-in db3 [:objects "t"] m/timer-start 2000)
           [db4] (m/redo db3)]
       (is (= (assoc timer :duration 600000) (get-in db4 [:objects "t"]))))))
+
+(deftest undo-and-redo-keep-votes
+  (let [[db2] (m/commit db {"a" (assoc a :text "y")})
+        db2 (assoc-in db2 [:objects "a" :up] 4)
+        [db3 ops] (m/undo db2)]
+    (is (= (assoc a :up 4) (get-in db3 [:objects "a"])))
+    (is (= [[:op/upsert [(assoc a :up 4)]]] ops))
+    (is (= (assoc a :text "y" :up 4) (get-in (first (m/redo db3)) [:objects "a"])))))
