@@ -298,6 +298,8 @@
                             fills (set (map :fill os))
                             box-sides (set (map #(:side % :bottom) boxes))
                             boxes-locked? (every? :locked? boxes)
+                            ;; Hide while any unlocked box among them shows its votes
+                            hide? (boolean (some #(not (or (:locked? %) (:hidden? %))) boxes))
                             texts? (boolean (and (seq os) (every? #(model/text-kinds (:kind %)) os)))
                             text-colors (set (map :color os))
                             locked? (boolean (and (seq os) (every? :locked? os)))
@@ -340,6 +342,10 @@
        (for [[k label] sides]
          ^{:key k} [:button {:class (when (= #{k} box-sides) "active") :on-click [:selection/side k]}
                     (icons k) [:span label]])])]
+   [:button {:hidden boxes-locked? :on-click [:selection/hide hide?]
+             :title (if hide? "Hide the votes: each person sees only their own dots in it until revealed"
+                        "Reveal the votes: everyone sees all dots and the result")}
+    (if hide? "Hide" "Reveal")]
    [:span.menu {:hidden locked?}
     [:button {:title "Order" :class (when (= menu :layer) "active") :on-click [:selection/menu :layer]} "Order"]
     (when (= menu :layer)

@@ -139,10 +139,15 @@
 (defn- stored-name []
   (try (events/clean-name (js/localStorage.getItem events/name-storage-key)) (catch :default _ nil)))
 
+(defn- stored-voter []
+  (try (events/voter-id (js/localStorage.getItem events/voter-storage-key)) (catch :default _ nil)))
+
 (defn- on-resize [] (dispatch [:viewport (.-innerWidth js/window) (.-innerHeight js/window)]))
 
 (defn init []
-  (mount! [views/app] (root) (assoc events/initial-db :theme (stored-theme) :hand? (stored-hand?) :name (stored-name)))
+  (mount! [views/app] (root) (assoc events/initial-db :theme (stored-theme) :hand? (stored-hand?) :name (stored-name)
+                                    :voter (stored-voter)))
+  (dispatch [:voter/ensure])
   (let [dark (js/window.matchMedia "(prefers-color-scheme: dark)")]
     (.addEventListener dark "change" #(dispatch [:theme/os (.-matches %)]))
     (dispatch [:theme/os (.-matches dark)]))

@@ -130,3 +130,17 @@
       (is (= (assoc a :text "new" :up 5 :down 1) (get (ops/upsert voted [(assoc a :text "new")]) "a")))
       (is (= (assoc a :up 5 :down 1) (get (ops/upsert voted [(assoc a :up 2)]) "a")) "a stale count")
       (is (= (assoc a :up 2) (get (ops/upsert {} [(assoc a :up 2)]) "a")) "a new one (an undone delete) brings its own"))))
+
+(deftest dots-have-an-owner-and-boxes-can-be-hidden
+  (is (ops/valid-object? {:id "d" :kind :dot :owner "0b6e1c2a-4f5d-4e7a-9a43-1f2b3c4d5e6f"}))
+  (is (not (ops/valid-object? {:id "d" :kind :dot :owner 7})))
+  (is (not (ops/valid-object? {:id "d" :kind :dot :owner ""})))
+  (is (not (ops/valid-object? {:id "d" :kind :dot :owner (apply str (repeat 65 "x"))})))
+  (is (not (ops/valid-object? {:id "d" :kind :dot :owner "no spaces"})))
+  (is (not (ops/valid-object? {:id "d" :kind :dot :owner nil})) "no owner is no key, not nil")
+  (is (ops/valid-object? {:id "m" :kind :counter :hidden? true}))
+  (is (ops/valid-object? {:id "m" :kind :scale-x :hidden? false}))
+  (is (not (ops/valid-object? {:id "m" :kind :counter :hidden? "true"})))
+  (is (ops/id? "abc-1_X"))
+  (is (not (ops/id? "")))
+  (is (not (ops/id? nil))))

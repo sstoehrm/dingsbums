@@ -651,7 +651,8 @@
         (is (= "09:05" (ev/format-time at (.getTime (js/Date. 2026 9 23 18 0)))))
         (is (= "23 Oct 09:05" (ev/format-time at (.getTime (js/Date. 2026 9 24 8 0)))))
         (is (= "23 Oct 2026 09:05" (ev/format-time at (.getTime (js/Date. 2027 0 2 8 0)))) "another year")))
-    (is (every? string? (map ev/log-label dingsbums.log/actions)) "every action has words")))
+    (is (every? string? (map ev/log-label dingsbums.log/actions)) "every action has words")
+    (is (= ["hid the votes" "revealed the votes"] (map ev/log-label [:hid :revealed])))))
 
 ;; tube wiring, through hammer with a fake WebSocket
 
@@ -830,3 +831,67 @@
     (testing "copies start without votes"
       (is (not-any? :up (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1)])))))
     (is (= "voted up" (ev/log-label :voted-up)))))
+
+;; hidden votes
+
+(def ballot {:id "m" :kind :counter :x 0 :y 0 :w 300 :h 200 :z 1})
+(defn- vote [id cx cy owner] (cond-> {:id id :kind :dot :x (- cx 12) :y (- cy 12) :w 24 :h 24 :z 2} owner (assoc :owner owner)))
+(def voting (assoc board :voter "me" :objects {"m" (assoc ballot :hidden? true) "mine" (vote "mine" 50 50 "me")
+                                                "theirs" (vote "theirs" 150 100 "you")
+                                                "out" (vote "out" 400 100 "you")}))
+
+(deftest a-voter-id-per-browser
+  (let [fx (ev/voter-ensure board)
+        v (get-in fx [:db :voter])]
+    (is (ops/id? v) "a fresh one, like an object id")
+    (is (= v (:voter/store fx)) "kept in this browser"))
+  (is (nil? (ev/voter-ensure (assoc board :voter "me"))) "the stored one stays")
+  (is (= "abc-1" (ev/voter-id "abc-1")))
+  (is (nil? (ev/voter-id "not an id")) "junk in storage is no id")
+  (is (nil? (ev/voter-id nil))))
+
+(deftest dots-are-owned
+  (let [o (first (objects-of (drag (assoc board :tool :dot :voter "me") [300 300] [300 300])))]
+    (is (= "me" (:owner o)) "a placed dot is mine"))
+  (is (not (contains? (first (objects-of (drag (assoc board :tool :dot) [300 300] [300 300]))) :owner))
+      "no voter id: no owner, never nil")
+  (is (not-any? :owner (objects-of (drag (assoc board :tool :sticky :voter "me") [300 300] [300 300]))) "only dots")
+  (let [copied [(vote "d" 50 50 "you") (assoc sticky :owner "you") (vote "e" 80 80 nil)]
+        news (vals (get-in (ev/paste-objects (assoc board :voter "me") copied) [:db :objects]))]
+    (is (= {:dot ["me" "me"] :sticky [nil]} (update-vals (group-by :kind news) #(mapv :owner %)))
+        "pasted dots become mine")
+    (is (every? ops/valid-object? news)))
+  (is (not-any? :owner (vals (get-in (ev/paste-objects board [(vote "d" 50 50 "you")]) [:db :objects])))
+      "pasted without a voter id: nobody's"))
+
+(deftest hiding-and-revealing-boxes
+  (let [db (assoc board :objects {"m" ballot "a" sticky} :selection #{"m" "a"})
+        fx (ev/selection-hide db true)]
+    (is (= [[:op/upsert [(assoc ballot :hidden? true)]]] (:tube/send fx)) "sent to everyone")
+    (is (= 1 (count (get-in fx [:db :history :undo]))) "one undo step")
+    (is (= ballot (get-in (ev/history-undo (:db fx)) [:db :objects "m"])) "undone")
+    (is (= [[:op/upsert [ballot]]] (:tube/send (ev/selection-hide (:db fx) false))) "revealed")
+    (is (nil? (:tube/send (ev/selection-hide (assoc-in db [:objects "m" :locked?] true) true))) "locked boxes stay")))
+
+(deftest the-others-hidden-dots-are-out-of-reach
+  (let [db (:db (ev/pointer-down voting (pe 150 100)))]
+    (is (= [#{} :band] [(:selection db) (get-in db [:drag :type])])
+        "a click on their dot meets empty board: the box is hit only near its outline"))
+  (is (= #{"mine"} (get-in (ev/pointer-down voting (pe 50 50)) [:db :selection])) "mine I can take")
+  (is (= #{"mine"} (get-in (drag voting [-10 -10] [250 150]) [:db :selection])) "a band takes mine only")
+  (is (= #{"mine" "theirs" "out"} (get-in (drag (assoc-in voting [:objects "m" :hidden?] false) [-10 -10] [500 150]) [:db :selection]))
+      "revealed: all")
+  (is (= #{"theirs"} (get-in (drag (assoc voting :voter "you") [-10 -10] [250 150]) [:db :selection])) "they see theirs")
+  (is (= #{"mine"} (get-in (drag (assoc-in voting [:objects "theirs" :group] "g") [-10 -10] [250 150]) [:db :selection]))
+      "not even through a group")
+  (testing "a box hidden meanwhile drops their dots from my selection"
+    (let [db (assoc-in voting [:objects "m" :hidden?] false)
+          db (assoc db :selection #{"theirs" "out"})]
+      (is (= #{"out"} (get-in (ev/remote-upsert db [(assoc ballot :hidden? true)]) [:db :selection])))
+      (is (= #{} (get-in (ev/remote-patch (assoc voting :selection #{"out"}) [{:id "out" :x 50 :y 50}]) [:db :selection]))
+          "or one moved into a hidden box")
+      (is (= #{"m"} (get-in (ev/selection-hide (assoc db :selection #{"m" "theirs"}) true) [:db :selection])) "or hidden by me")
+      (is (= #{} (get-in (ev/selection-nudge (assoc voting :selection #{"out"}) -250 0 false) [:db :selection]))
+          "or nudged in by me")
+      (is (= #{} (get-in (drag (assoc voting :selection #{"out"}) [400 100] [150 100]) [:db :selection]))
+          "or dragged in by me"))))

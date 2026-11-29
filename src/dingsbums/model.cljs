@@ -129,17 +129,26 @@
   (into {} (keep (fn [o] (when (geom/box-kinds (:kind o)) [(:id o) (assoc o :side side)])))
         (unlocked objects ids)))
 
+(defn hide-changes
+  "Hides the votes in unlocked measuring boxes, or reveals them (the key goes)."
+  [objects ids hidden?]
+  (into {} (keep (fn [o] (when (geom/box-kinds (:kind o))
+                           [(:id o) (if hidden? (assoc o :hidden? true) (dissoc o :hidden?))])))
+        (unlocked objects ids)))
+
 (defn readout
   "What measuring box shows for the dots in it (geom/dots-in): a counter how
   many, a scale their average position on 0–scale-max (x, or x · y with y
-  counting up)."
+  counting up). A hidden box just says so: a counter's count is the result of
+  its option, so not even that."
   [box dots]
-  (if (= :counter (:kind box))
-    (str (count dots))
-    (if-let [[ax ay] (geom/average box dots)]
-      (str "Ø " (.toFixed (* scale-max ax) 1)
-           (when (= :scale-xy (:kind box)) (str " · " (.toFixed (* scale-max ay) 1))))
-      "Ø –")))
+  (cond
+    (:hidden? box) "hidden"
+    (= :counter (:kind box)) (str (count dots))
+    :else (if-let [[ax ay] (geom/average box dots)]
+            (str "Ø " (.toFixed (* scale-max ax) 1)
+                 (when (= :scale-xy (:kind box)) (str " · " (.toFixed (* scale-max ay) 1))))
+            "Ø –")))
 
 ;; the board's timer, one per session (ops/timer?): its set :duration, and
 ;; running the epoch ms it :ends at, paused the ms it had :left

@@ -58,6 +58,10 @@ can't think of right now. That's what a whiteboard is full of.
   browser on the board plays a short chime (once you have clicked or typed
   on the page: browsers allow sound only then). It stays out of undo, export
   and import.
+
+- Hidden votes: Hide in the toolbar above a box, and until Reveal each person
+  sees only their own dots in it, and the box just says "hidden". This only
+  hides in the app: every browser still receives every dot.
 - Fill and text colours, groups, locking, undo/redo.
 - Layering: bring a selection (or group) to the front, forward, backward or
   to the back from the toolbar above it; Home and End for front and back.

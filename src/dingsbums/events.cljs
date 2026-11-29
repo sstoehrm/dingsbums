@@ -20,7 +20,7 @@
    :camera {:x 0 :y 0 :zoom 1} :drag nil :editing nil :space? false :img-tick 0
    :viewport [1024 768] :theme nil :os-dark? false :hand? false :loading? false :sel-menu nil
    :name nil :naming nil :you nil :peers {} :cursor-sent ##-Inf :cursor-pending nil
-   :log {} :timer ops/default-timer :timer-draft nil :timer-chimed nil :now 0})
+   :log {} :timer ops/default-timer :timer-draft nil :timer-chimed nil :now 0 :voter nil})
 
 (def ^:private board-reset
   (select-keys initial-db [:objects :history :selection :tool :camera :drag :editing :message :online? :loading?
@@ -44,8 +44,10 @@
 (def theme-storage-key "dingsbums-theme")
 (def hand-storage-key "dingsbums-hand")
 (def name-storage-key "dingsbums-name")
+(def voter-storage-key "dingsbums-voter")
 
 (reg-fx :name/store (fn [n] (try (js/localStorage.setItem name-storage-key n) (catch :default _ nil))))
+(reg-fx :voter/store (fn [v] (try (js/localStorage.setItem voter-storage-key v) (catch :default _ nil))))
 
 (reg-fx :hand/store
         (fn [on?]
@@ -72,12 +74,19 @@
 
 (defn- commit [db changes] (let [[db ops] (model/commit db changes)] (with-ops db ops)))
 
-(defn- prune
-  "db with selection and edit limited to objects that still exist."
+(defn- shown
+  "The objects as I see them: without the others' dots in hidden boxes."
   [db]
-  (let [objects (:objects db)]
+  (geom/visible-objects (:objects db) (:voter db)))
+
+(defn- prune
+  "db with selection and edit limited to objects that still exist, the
+  selection also to what I see."
+  [db]
+  (let [objects (:objects db)
+        seen (if (seq (:selection db)) (shown db) objects)]
     (-> db
-        (update :selection #(into #{} (filter (partial contains? objects)) %))
+        (update :selection #(into #{} (filter (partial contains? seen)) %))
         (update :editing #(when (and % (contains? objects (:id %))) %)))))
 
 (defn ws-url
@@ -169,8 +178,8 @@
 (defn snapshot [db objects]
   {:db (prune (assoc db :objects objects :history {:undo [] :redo []} :drag nil :loading? false))})
 
-(defn remote-upsert [db objs] {:db (update db :objects ops/upsert objs)})
-(defn remote-patch [db patches] {:db (update db :objects ops/patch patches)})
+(defn remote-upsert [db objs] {:db (prune (update db :objects ops/upsert objs))})
+(defn remote-patch [db patches] {:db (prune (update db :objects ops/patch patches))})
 (defn remote-delete [db ids] {:db (prune (update db :objects ops/delete ids))})
 (defn remote-vote [db v] {:db (update db :objects ops/vote v)})
 
@@ -197,7 +206,8 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted" :voted-up "voted up" :voted-down "voted down"})
+   :changed "changed" :deleted "deleted" :voted-up "voted up" :voted-down "voted down"
+   :hid "hid the votes" :revealed "revealed the votes"})
 
 (defn log-label [what] (log-labels what (name what)))
 
@@ -269,6 +279,23 @@
     (presence-send {:db (assoc db :name n :naming nil) :name/store n} {:name n})))
 
 (defn name-cancel [db] (when (:name db) {:db (assoc db :naming nil)}))
+
+(defn voter-id
+  "s (from this browser's storage) as a voter id, nil when it is none."
+  [s]
+  (when (ops/id? s) s))
+
+(defn voter-ensure
+  "Gives this browser a voter id, kept in it, unless it has one: the :owner of
+  the dots I place."
+  [db]
+  (when-not (:voter db)
+    (let [v (model/new-id)] {:db (assoc db :voter v) :voter/store v})))
+
+(defn- own
+  "o as mine if it is a dot: my voter id as its :owner, none without one."
+  [db o]
+  (if (and (= :dot (:kind o)) (:voter db)) (assoc o :owner (:voter db)) (dissoc o :owner)))
 
 ;; tools, camera, misc
 
@@ -348,7 +375,7 @@
 
 (defn- world [db {:keys [sx sy]}] (geom/screen->world (:camera db) [sx sy]))
 (defn- tol [db px] (/ px (get-in db [:camera :zoom])))
-(defn- hit-at [db p] (geom/hit (:objects db) p (tol db hit-px)))
+(defn- hit-at [db p] (geom/hit (shown db) p (tol db hit-px)))
 
 (defn- finish-edit
   "[db ops] with an active text edit committed."
@@ -377,7 +404,7 @@
       (if-let [[o k] (resize-target db p)]
         (assoc db :drag {:type :resize :handle k :start {(:id o) o} :last-sent t})
         (if hit
-          (let [ids (model/expand-groups (:objects db) [(:id hit)])]
+          (let [ids (model/expand-groups (shown db) [(:id hit)])]
             (if shift?
               (assoc db :selection (if (every? sel ids) (reduce disj sel ids) (into sel ids)))
               (let [sel (if (contains? sel (:id hit)) sel ids)]
@@ -471,7 +498,7 @@
         rect (if (or (model/fixed-size-kinds kind) (and (< (:w r) 5) (< (:h r) 5)))
                {:x (- (first start) (/ dw 2)) :y (- (second start) (/ dh 2)) :w dw :h dh}
                (-> r (update :w max geom/min-size) (update :h max geom/min-size)))
-        o (model/make (:objects db) kind rect (when (= kind :shape) {:shape (:shape-kind db)}))]
+        o (own db (model/make (:objects db) kind rect (when (= kind :shape) {:shape (:shape-kind db)})))]
     (commit (assoc db :tool :select :selection #{(:id o)}
                       :editing (when (= kind :text) {:id (:id o) :draft ""}))
             {(:id o) o})))
@@ -485,8 +512,9 @@
 
 (defn- band-select [db {:keys [start shift?]} p]
   (let [band (geom/rect-from-points start p)
-        ids (when (or (> (:w band) 2) (> (:h band) 2)) (geom/ids-in-rect (:objects db) band))]
-    {:db (assoc db :selection (into (if shift? (:selection db) #{}) (model/expand-groups (:objects db) ids)))}))
+        seen (shown db)
+        ids (when (or (> (:w band) 2) (> (:h band) 2)) (geom/ids-in-rect seen band))]
+    {:db (assoc db :selection (into (if shift? (:selection db) #{}) (model/expand-groups seen ids)))}))
 
 (defn pointer-up [db e]
   (when-let [drag (:drag db)]
@@ -495,7 +523,8 @@
         :create (create-object db drag p)
         :connect (connect db (:from drag) p)
         :band (band-select db drag p)
-        (:move :resize) (let [[db ops] (model/finish-gesture db (:start drag))] (with-ops db ops))
+        ;; what I moved into a hidden box is no longer mine to see
+        (:move :resize) (let [[db ops] (model/finish-gesture db (:start drag))] (with-ops (prune db) ops))
         :pan {:db (cond-> db
                     (and (:clear? drag) (let [[x y] (:start drag)] (< (max (abs (- (:sx e) x)) (abs (- (:sy e) y))) 3))) (assoc :selection #{}))}
         {:db db}))))
@@ -537,6 +566,10 @@
 (defn selection-ungroup [db] (change-selection db model/ungroup-changes))
 (defn selection-layer [db move] (change-selection db model/layer-changes move))
 (defn selection-side [db side] (change-selection db model/side-changes side))
+(defn selection-hide
+  "Hides the votes in the selected boxes (hidden? true), or reveals them."
+  [db hidden?]
+  (change-selection db model/hide-changes hidden?))
 
 (defn open-menu
   "The selection toolbar's open menu (:fill or :layer), or nil. It belongs to the
@@ -554,7 +587,7 @@
   [db dx dy repeat?]
   (when-not (:drag db)
     (let [[db' ops] (model/nudge db (:selection db) dx dy repeat?)]
-      (when (seq ops) (with-ops db' ops)))))
+      (when (seq ops) (with-ops (prune db') ops)))))
 (defn selection-clear [db] {:db (assoc db :selection #{} :tool :select)})
 
 ;; history
@@ -720,10 +753,10 @@
     (first (remove (fn [d] (some #(on? d %) os)) (iterate #(+ % step) step)))))
 
 (defn paste-objects
-  "Pastes copied objects as new ones: fresh ids and groups, unlocked,
-  stickies without votes, on top, connections only between pasted objects.
-  Beside the originals while they are in view (pasting again steps further),
-  else in the middle of the view."
+  "Pastes copied objects as new ones: fresh ids and groups, unlocked, on top,
+  stickies without votes, dots mine, connections only between pasted
+  objects. Beside the originals while they are in view (pasting again steps
+  further), else in the middle of the view."
   [db os]
   (when (= :board (:route db))
     (let [shapes (filter #(and (not= :connection (:kind %)) (every? (fn [k] (js/isFinite (k %))) [:x :y :w :h])) os)
@@ -744,7 +777,7 @@
               z (model/next-z objects)
               copies (map-indexed
                       (fn [i o]
-                        (cond-> (-> (apply dissoc o :locked? ops/vote-keys) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i)))
+                        (cond-> (own db (-> (apply dissoc o :locked? ops/vote-keys) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i))))
                           (:x o) (assoc :x (+ (:x o) dx) :y (+ (:y o) dy))
                           (:group o) (update :group fresh)
                           (:from o) (assoc :from (fresh (:from o)) :to (fresh (:to o)))))
@@ -881,6 +914,7 @@
                 :name/input name-input
                 :name/save name-save
                 :name/cancel name-cancel
+                :voter/ensure voter-ensure
                 :landing/input landing-input
                 :landing/create landing-create
                 :landing/join landing-join
@@ -914,6 +948,7 @@
                 :selection/ungroup selection-ungroup
                 :selection/layer selection-layer
                 :selection/side selection-side
+                :selection/hide selection-hide
                 :selection/menu menu-toggle
                 :selection/delete selection-delete
                 :selection/nudge selection-nudge
