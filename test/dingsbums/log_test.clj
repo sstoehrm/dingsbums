@@ -47,6 +47,11 @@
     (is (= [:timed] (on paused (assoc t :duration 60000))) "a new time resets it, logged as the new time")
     (is (= [:moved] (on running (assoc running :x 5))))))
 
+(deftest what-a-vote-did
+  (is (= [:voted-up] (whats objs {} [:op/vote ["a" :up]])))
+  (is (= [:voted-down] (whats objs {} [:op/vote ["a" :down]])))
+  (is (= [] (whats objs {} [:op/vote ["b" :up]])) "not a sticky: nothing happened"))
+
 (deftest repeats-are-left-out-for-a-minute
   (let [lg (log/add {} (log/entries objs {} [:op/patch [{:id "a" :x 5}]] "Ada" 1000))]
     (testing "a drag sends many patches: one entry"

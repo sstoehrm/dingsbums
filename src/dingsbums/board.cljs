@@ -210,6 +210,30 @@
     (.fillText ctx label (+ x (/ w 2)) (+ y (/ (- h bar) 2)))
     (.restore ctx)))
 
+(defn- votes!
+  "A sticky's ▲ and ▼ buttons with their counts, in its ink on a tint of it."
+  [^js ctx o ink]
+  (doseq [[dir {:keys [x y w h]}] (geom/vote-buttons o)
+          :let [t (* 0.36 h) cx (+ x (* 0.45 h)) cy (+ y (/ h 2))]]
+    (.save ctx)
+    (set! (.-fillStyle ctx) ink)
+    (set! (.-globalAlpha ctx) 0.1)
+    (.beginPath ctx)
+    (.roundRect ctx x y w h (* 0.25 h))
+    (.fill ctx)
+    (set! (.-globalAlpha ctx) 0.85)
+    (.beginPath ctx)
+    (if (= :up dir)
+      (do (.moveTo ctx (- cx (/ t 2)) (+ cy (* 0.4 t))) (.lineTo ctx (+ cx (/ t 2)) (+ cy (* 0.4 t))) (.lineTo ctx cx (- cy (* 0.5 t))))
+      (do (.moveTo ctx (- cx (/ t 2)) (- cy (* 0.4 t))) (.lineTo ctx (+ cx (/ t 2)) (- cy (* 0.4 t))) (.lineTo ctx cx (+ cy (* 0.5 t)))))
+    (.closePath ctx)
+    (.fill ctx)
+    (set! (.-font ctx) (str (* 0.62 h) font))
+    (set! (.-textAlign ctx) "left")
+    (set! (.-textBaseline ctx) "middle")
+    (.fillText ctx (str (get o dir 0)) (+ x (* 0.85 h)) cy (- w (* 0.95 h)))
+    (.restore ctx)))
+
 (defn- hairline-if-blends!
   "Strokes the current path with a hairline when fill would vanish into the board."
   [^js ctx fill theme zoom]
@@ -247,7 +271,8 @@
                   (.roundRect ctx x y w h sticky-radius)
                   (.fill ctx)
                   (hairline-if-blends! ctx (:fill o "#fff176") theme zoom)
-                  (when-not (= editing-id (:id o)) (text! ctx o (model/text-color objects o))))
+                  (when-not (= editing-id (:id o)) (text! ctx (merge o (geom/text-rect o)) (model/text-color objects o)))
+                  (votes! ctx o (model/text-color objects o)))
       :text (when-not (= editing-id (:id o))
               (text! ctx o (or (model/text-color objects o) (:text-strong theme))))
       :dot (let [fill (:fill o model/dot-fill)]

@@ -99,3 +99,23 @@
     (is (= ["m" "d1"] (map :id (g/draw-order (select-keys os ["m" "d1"])))) "boxes draw below the dots, like frames")
     (is (= "d1" (:id (g/hit os [20 150] 3))))
     (is (= "m" (:id (g/hit os [11 141] 3))) "a dot is round: its bbox corner misses it")))
+
+(deftest sticky-vote-buttons
+  (let [s {:id "s" :kind :sticky :x 0 :y 0 :w 200 :h 200}
+        {:keys [up down]} (g/vote-buttons s)]
+    (testing "in the bottom right corner, up left of down, inside the note"
+      (is (< (+ (:x up) (:w up)) (:x down)))
+      (is (= (:y up) (:y down)))
+      (is (g/contains-rect? s up))
+      (is (g/contains-rect? s down)))
+    (is (= :up (g/vote-at s (g/center up))))
+    (is (= :down (g/vote-at s (g/center down))))
+    (is (nil? (g/vote-at s [100 50])))
+    (testing "they scale with the note and fit a narrow one"
+      (let [n (assoc s :w 40 :h 300)
+            nu (get (g/vote-buttons n) :up)]
+        (is (g/contains-rect? n nu))
+        (is (< (get nu :h) (get up :h)))))
+    (testing "a sticky's text keeps clear of them"
+      (is (<= (+ (:y (g/text-rect s)) (:h (g/text-rect s))) (:y up)))
+      (is (= {:x 0 :y 0 :w 200 :h 50} (g/text-rect {:kind :text :x 0 :y 0 :w 200 :h 50}))))))

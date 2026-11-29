@@ -721,3 +721,29 @@
   (let [fx (ev/paste-objects board [(assoc timer :ends 5000) (assoc timer :id "u" :left 3)])]
     (is (= [(dissoc timer :id :z :x :y) (dissoc timer :id :z :x :y)] (map #(dissoc % :id :z :x :y) (objects-of fx)))
         "copies start set, not running")))
+
+(deftest sticky-voting
+  (let [db (assoc with-objs :online? true)
+        {:keys [up down]} (geom/vote-buttons sticky)
+        click (fn [db r] (ev/pointer-down db (apply pe (geom/center r))))]
+    (testing "a click on ▲ or ▼ counts a vote for everyone; it neither selects nor drags"
+      (let [fx (click db up)]
+        (is (= 1 (get-in fx [:db :objects "a" :up])))
+        (is (= [[:op/vote ["a" :up]]] (:tube/send fx)))
+        (is (= #{} (get-in fx [:db :selection])))
+        (is (nil? (get-in fx [:db :drag])))
+        (is (= [] (get-in fx [:db :history :undo])) "not undone: a vote is a vote")
+        (is (= 1 (get-in (click (:db fx) down) [:db :objects "a" :down])))
+        (is (= 2 (get-in (click (:db fx) up) [:db :objects "a" :up])) "as often as you like")))
+    (testing "on a locked note too: locked in place for the vote"
+      (is (= 1 (get-in (click (assoc-in db [:objects "a" :locked?] true) up) [:db :objects "a" :up]))))
+    (testing "with another tool, or beside the buttons, a click does what it did"
+      (is (nil? (get-in (click (assoc db :tool :connection) up) [:db :objects "a" :up])))
+      (is (= #{"a"} (get-in (ev/pointer-down db (pe 50 20)) [:db :selection]))))
+    (testing "a double click on them votes twice and does not edit"
+      (is (nil? (ev/dblclick db (apply pe (geom/center up))))))
+    (testing "the others' votes"
+      (is (= 1 (get-in (ev/remote-vote db ["a" :down]) [:db :objects "a" :down]))))
+    (testing "copies start without votes"
+      (is (not-any? :up (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1)])))))
+    (is (= "voted up" (ev/log-label :voted-up)))))

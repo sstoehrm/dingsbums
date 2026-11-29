@@ -202,17 +202,19 @@
       {id (-> o timer-reset (assoc :duration ms))}
       {})))
 
-(defn- keep-runs
-  "changes with each timer's running state as it is in objects: undo and redo
-  set things back, not whether a timer runs. One whose time they change is
-  reset, as setting its time does."
+(defn- keep-live
+  "changes with what changes outside the undo history as it is in objects:
+  undo and redo set things back, not whether a timer runs or the votes on a
+  sticky. A timer whose time they change is reset, as setting its time does."
   [objects changes]
   (into {} (map (fn [[id o]]
                   (let [cur (get objects id)]
-                    [id (if (and o cur (= :timer (:kind o)))
-                          (cond-> (timer-reset o)
-                            (= (:duration o) (:duration cur)) (merge (select-keys cur run-keys)))
-                          o)])))
+                    [id (cond
+                          (not (and o cur)) o
+                          (= :timer (:kind o)) (cond-> (timer-reset o)
+                                                 (= (:duration o) (:duration cur)) (merge (select-keys cur run-keys)))
+                          (= :sticky (:kind o)) (merge (apply dissoc o ops/vote-keys) (select-keys cur ops/vote-keys))
+                          :else o)])))
         changes))
 
 (defn- step-up
@@ -308,7 +310,7 @@
 
 (defn- step [db from to k]
   (if-let [e (peek (get-in db [:history from]))]
-    (let [changes (keep-runs (:objects db) (k e))]
+    (let [changes (keep-live (:objects db) (k e))]
       [(-> db
            (update-in [:history from] pop)
            (update-in [:history to] (fnil conj []) e)
