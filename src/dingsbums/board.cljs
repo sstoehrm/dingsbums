@@ -167,16 +167,20 @@
     (set! (.-textBaseline ctx) baseline)
     (.fillText ctx (model/readout o dots) tx ty)))
 
-(defn- box! [^js ctx objects {:keys [x y w h kind] :as o} theme]
+(defn- box!
+  "A measuring box; a hidden one dashed, without its average."
+  [^js ctx objects {:keys [x y w h kind hidden?] :as o} theme]
   (let [dots (geom/dots-in objects o)]
     (.save ctx)
     (set! (.-strokeStyle ctx) (:sub theme))
+    (when hidden? (.setLineDash ctx #js [8 6]))
     (.beginPath ctx)
     (.roundRect ctx x y w h frame-radius)
     (.stroke ctx)
+    (.setLineDash ctx #js [])
     (when (not= :counter kind)
       (ticks! ctx o theme)
-      (average! ctx dots o theme))
+      (when-not hidden? (average! ctx dots o theme)))
     (readout! ctx dots o theme)
     (.restore ctx)))
 
@@ -276,7 +280,8 @@
       nil)))
 
 (defn- peer-selections!
-  "What the others have selected, outlined in their colours outside my own outline."
+  "What the others have selected, outlined in their colours outside my own
+  outline; objects are those I see, so not the dots hidden from me."
   [^js ctx objects peers zoom]
   (set! (.-lineWidth ctx) (/ 2 zoom))
   (doseq [{:keys [selection color]} (vals peers)
@@ -358,8 +363,10 @@
     (dispatch [:wheel {:dx (events/wheel-px (.-deltaX e) mode page) :dy (events/wheel-px (.-deltaY e) mode page)
                        :ctrl? (or (.-ctrlKey e) (.-metaKey e)) :shift? (.-shiftKey e) :sx x :sy y}])))
 
-(defdraw board [] [objects [:objects] cam [:camera] sel [:selection] drag [:drag]
+;; objects as I see them: the others' dots in a hidden box are left out
+(defdraw board [] [all [:objects] voter [:voter] cam [:camera] sel [:selection] drag [:drag]
                    editing [:editing] tick [:img-tick] pref [:theme] dark? [:os-dark?]
+                   objects (geom/visible-objects all voter)
                    theme (themes/effective pref dark?)]
   {:attrs {:class "board"}
    :on-pointerdown on-down :on-pointermove on-move :on-pointerup on-up :on-pointerleave on-leave
@@ -368,7 +375,8 @@
 
 ;; the others on a canvas of their own over the board: their pointers move
 ;; many times a second, and the board need not redraw for each
-(defdraw peers-layer [] [objects [:objects] cam [:camera] peers [:peers]]
+(defdraw peers-layer [] [all [:objects] voter [:voter] cam [:camera] peers [:peers]
+                         objects (geom/visible-objects all voter)]
   {:attrs {:class "peers"}}
   (fn [^js ctx {:keys [w h]}]
     (.clearRect ctx 0 0 w h)

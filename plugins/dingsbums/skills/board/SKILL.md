@@ -48,6 +48,8 @@ gets the whole object dropped.
 | `:src` | `"images/<id>.png"` (file in the tar) or a `data:` URL (`:image`) |
 | `:group` | any string; objects sharing it select and move together |
 | `:locked?` | `true`: can't be moved, edited or deleted until unlocked |
+| `:owner` | string, like `:id` (`:dot`): the voter id of the browser that placed it; leave it out, and the dot is nobody's |
+| `:hidden?` | `true` (`:counter :scale-x :scale-xy`): a hidden vote; each person sees only their own dots in it, and dots without `:owner` no one, until it is revealed |
 
 The kinds, with the size the app gives them:
 

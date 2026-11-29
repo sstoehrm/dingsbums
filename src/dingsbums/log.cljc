@@ -11,7 +11,7 @@
 (def repeat-ms "A repeat of an object's last entry within this long is left out." 60000)
 
 (def actions #{:created :restored :edited :filled :coloured :locked :unlocked :grouped :ungrouped
-               :reordered :moved :resized :changed :deleted})
+               :reordered :moved :resized :changed :deleted :hid :revealed})
 
 (defn- changed? [old new ks] (some #(not= (get old %) (get new %)) ks))
 
@@ -30,6 +30,7 @@
       (changed? old new [:color]) (conj :coloured)
       (changed? old new [:locked?]) (conj (if (:locked? new) :locked :unlocked))
       (changed? old new [:group]) (conj (if (:group new) :grouped :ungrouped))
+      (changed? old new [:hidden?]) (conj (if (:hidden? new) :hid :revealed))
       (changed? old new [:z]) (conj :reordered)
       true (into (geometry old new))
       (changed? old new [:kind :shape :side :from :to :src]) (conj :changed))))

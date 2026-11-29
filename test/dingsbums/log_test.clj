@@ -24,6 +24,9 @@
   (is (= [:moved] (whats objs {} [:op/upsert [(assoc a :x 5)]])))
   (is (= [:resized] (whats objs {} [:op/upsert [(assoc a :x 5 :w 95)]])) "a resize from the left moves it too")
   (is (= [:changed] (whats objs {} [:op/upsert [(assoc b :shape :star)]])))
+  (let [box {:id "m" :kind :counter :x 0 :y 0 :w 300 :h 200 :z 4}]
+    (is (= [:hid] (whats {"m" box} {} [:op/upsert [(assoc box :hidden? true)]])) "a box's votes hidden")
+    (is (= [:revealed] (whats {"m" (assoc box :hidden? true)} {} [:op/upsert [box]]))))
   (is (= [:edited :filled] (whats objs {} [:op/upsert [(assoc a :text "x" :fill "#fff")]])))
   (is (= [] (whats objs {} [:op/upsert [a]])) "no change, no entry")
   (is (= [:moved] (whats objs {} [:op/patch [{:id "a" :x 5 :y 0}]])))

@@ -147,6 +147,25 @@
                 (let [[cx cy] (center %)] (and (<= x cx) (< cx (+ x w)) (<= y cy) (< cy (+ y h)))))
           (vals objects)))
 
+(defn hidden-ids
+  "Ids of what the viewer with voter id me doesn't see: the dots in a hidden box
+  (by dots-in) that aren't theirs, and the connections to them. Without a
+  voter id no dot is mine; a dot without :owner is nobody's."
+  [objects me]
+  (let [dots (into #{} (comp (filter #(and (box-kinds (:kind %)) (:hidden? %)))
+                             (mapcat #(dots-in objects %))
+                             (remove #(and me (= me (:owner %))))
+                             (map :id))
+                   (vals objects))]
+    (into dots (keep (fn [[id o]] (when (or (dots (:from o)) (dots (:to o))) id))) (when (seq dots) objects))))
+
+(defn visible-objects
+  "objects as the viewer with voter id me sees them: without hidden-ids. What
+  is drawn, hit and band selected; the same map when nothing is hidden."
+  [objects me]
+  (let [ids (hidden-ids objects me)]
+    (if (empty? ids) objects (apply dissoc objects ids))))
+
 (defn average
   "[x y]: the mean position of dots in box, each 0–1 from its left and its
   bottom edge; nil for no dots."
