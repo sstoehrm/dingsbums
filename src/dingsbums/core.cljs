@@ -136,6 +136,9 @@
 (defn- stored-hand? []
   (try (= "1" (js/localStorage.getItem events/hand-storage-key)) (catch :default _ false)))
 
+(defn- stored-mine? []
+  (try (events/mine-on? (js/localStorage.getItem events/mine-storage-key)) (catch :default _ true)))
+
 (defn- stored-name []
   (try (events/clean-name (js/localStorage.getItem events/name-storage-key)) (catch :default _ nil)))
 
@@ -146,7 +149,7 @@
 
 (defn init []
   (mount! [views/app] (root) (assoc events/initial-db :theme (stored-theme) :hand? (stored-hand?) :name (stored-name)
-                                    :voter (stored-voter)))
+                                    :voter (stored-voter) :mine? (stored-mine?)))
   (dispatch [:voter/ensure])
   (let [dark (js/window.matchMedia "(prefers-color-scheme: dark)")]
     (.addEventListener dark "change" #(dispatch [:theme/os (.-matches %)]))

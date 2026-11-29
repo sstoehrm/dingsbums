@@ -12,8 +12,8 @@
 
 (def ^:private field-ok
   "Every key an object may have, with the check its value must pass. A dot's
-  :owner is the voter id of the browser that placed it; a measuring box with
-  :hidden? true shows each viewer only their own dots in it."
+  or sticky's :owner is the voter id of the browser that placed it; a
+  measuring box with :hidden? true shows each viewer only their own dots in it."
   {:id id?
    :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy}
    :shape #{:circle :rect :star :arrow}
