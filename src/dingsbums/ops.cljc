@@ -2,16 +2,23 @@
   "Object ops shared by server and client. objects is a map {id obj}."
   (:require [clojure.string :as str]))
 
+(defn id?
+  "s is an id: 1–64 of [A-Za-z0-9_-]. Object ids are, and a voter's."
+  [s]
+  (boolean (and (string? s) (re-matches #"[A-Za-z0-9_-]{1,64}" s))))
+
 (def ^:private field-ok
-  "Every key an object may have, with the check its value must pass."
-  {:id #(and (string? %) (re-matches #"[A-Za-z0-9_-]{1,64}" %))
+  "Every key an object may have, with the check its value must pass. A dot's
+  :owner is the voter id of the browser that placed it; a measuring box with
+  :hidden? true shows each viewer only their own dots in it."
+  {:id id?
    :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy}
    :shape #{:circle :rect :star :arrow}
    :side #{:top :bottom :left :right}
    :x number? :y number? :w number? :h number? :z number?
    :fill #(or (nil? %) (string? %))
    :text string? :color string? :src string? :from string? :to string? :group string?
-   :locked? boolean?})
+   :locked? boolean? :owner id? :hidden? boolean?})
 
 (defn valid-object?
   "o is a board object: an :id (1–64 of [A-Za-z0-9_-]) and a known :kind, only

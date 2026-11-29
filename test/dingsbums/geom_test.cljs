@@ -171,3 +171,22 @@
     (is (= "d1" (:id (g/hit os [20 150] 3))))
     (is (nil? (g/hit os [11 141] 3)) "a dot is round: its bbox corner misses it")
     (is (= "m" (:id (g/hit os [1 141] 3))) "the box is hit near its edge")))
+
+(deftest hidden-boxes-hide-the-others-dots
+  (let [box {:id "m" :kind :counter :x 0 :y 0 :w 100 :h 100 :z 1 :hidden? true}
+        dot (fn [id cx cy owner] (cond-> {:id id :kind :dot :x (- cx 10) :y (- cy 10) :w 20 :h 20 :z 2}
+                                   owner (assoc :owner owner)))
+        os {"m" box "mine" (dot "mine" 20 20 "me") "theirs" (dot "theirs" 50 50 "you")
+            "nobody" (dot "nobody" 80 80 nil) "edge" (dot "edge" 100 50 "you") "out" (dot "out" 150 50 "you")
+            "line" {:id "line" :kind :connection :from "out" :to "theirs" :z 3}}
+        ids (fn [os] (set (keys os)))]
+    (is (= #{"m" "mine" "edge" "out"} (ids (g/visible-objects os "me")))
+        "the others' and nobody's dots in it go, and connections to them; its right edge is outside (dots-in)")
+    (is (= #{"m" "theirs" "edge" "out" "line"} (ids (g/visible-objects os "you"))))
+    (is (= #{"m" "edge" "out"} (ids (g/visible-objects os nil))) "no voter id: no dot is mine, ownerless ones neither")
+    (let [shown (assoc-in os ["m" :hidden?] false)]
+      (is (identical? shown (g/visible-objects shown "me")) "shown: everything, the same map"))
+    (is (= #{"theirs" "nobody" "line"} (g/hidden-ids os "me")))
+    (is (nil? (g/hit (g/visible-objects os "me") [50 50] 3)) "a hidden dot is not hit; the box only near its outline")
+    (is (= ["mine"] (filter #{"mine" "theirs" "nobody"} (g/ids-in-rect (g/visible-objects os "me") {:x 0 :y 0 :w 99 :h 99})))
+        "nor band selected")))

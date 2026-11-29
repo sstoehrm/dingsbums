@@ -48,6 +48,9 @@ can't think of right now. That's what a whiteboard is full of.
   many dots lie in it, a scale the average position of its dots from 0 to 10
   along x, a two-axis scale along x and y (y counts up). The number sits below
   the box, or above, left or right, picked in the toolbar above it.
+- Hidden votes: Hide in the toolbar above a box, and until Reveal each person
+  sees only their own dots in it, and the box just says "hidden". This only
+  hides in the app: every browser still receives every dot.
 - Fill and text colours, groups, locking, undo/redo.
 - Layering: bring a selection (or group) to the front, forward, backward or
   to the back from the toolbar above it; Home and End for front and back.

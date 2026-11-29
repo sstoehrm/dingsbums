@@ -207,4 +207,9 @@
     (is (= "0" (m/readout box [])))
     (is (= "Ø 1.2" (m/readout (assoc box :kind :scale-x) [dot])) "the average on 0–10")
     (is (= "Ø 1.2 · 8.8" (m/readout (assoc box :kind :scale-xy) [dot])) "y counts up from the bottom")
-    (is (= "Ø –" (m/readout (assoc box :kind :scale-x) [])) "no dots: no average")))
+    (is (= "Ø –" (m/readout (assoc box :kind :scale-x) [])) "no dots: no average")
+    (doseq [k [:counter :scale-x :scale-xy]]
+      (is (= "hidden" (m/readout (assoc box :kind k :hidden? true) [dot dot])) "hidden: no count, no average"))
+    (is (= {"m" (assoc box :hidden? true)} (m/hide-changes os #{"m" "a" "d"} true)) "only boxes hide")
+    (is (= {"m" box} (m/hide-changes (assoc-in os ["m" :hidden?] true) #{"m"} false)) "revealed: the key goes")
+    (is (= {} (m/hide-changes (assoc-in os ["m" :locked?] true) #{"m"} true)) "locked")))
