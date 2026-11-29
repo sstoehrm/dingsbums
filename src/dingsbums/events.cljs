@@ -18,7 +18,7 @@
   {:route :landing :session nil :join-input "" :error nil :message nil :online? false
    :objects {} :history {:undo [] :redo []} :selection #{} :tool :select :shape-kind :rect
    :camera {:x 0 :y 0 :zoom 1} :drag nil :editing nil :space? false :img-tick 0
-   :viewport [1024 768] :theme nil :os-dark? false :hand? false :loading? false :sel-menu nil
+   :viewport [1024 768] :theme nil :os-dark? false :hand? false :mine? true :loading? false :sel-menu nil
    :name nil :naming nil :you nil :peers {} :cursor-sent ##-Inf :cursor-pending nil
    :log {} :timer ops/default-timer :timer-draft nil :timer-chimed nil :now 0 :voter nil})
 
@@ -45,6 +45,7 @@
 (def hand-storage-key "dingsbums-hand")
 (def name-storage-key "dingsbums-name")
 (def voter-storage-key "dingsbums-voter")
+(def mine-storage-key "dingsbums-mine")
 
 (reg-fx :name/store (fn [n] (try (js/localStorage.setItem name-storage-key n) (catch :default _ nil))))
 (reg-fx :voter/store (fn [v] (try (js/localStorage.setItem voter-storage-key v) (catch :default _ nil))))
@@ -55,6 +56,19 @@
                  (js/localStorage.setItem hand-storage-key "1")
                  (js/localStorage.removeItem hand-storage-key))
                (catch :default _ nil))))
+
+;; on is the default: only off is kept
+(reg-fx :mine/store
+        (fn [on?]
+          (try (if on?
+                 (js/localStorage.removeItem mine-storage-key)
+                 (js/localStorage.setItem mine-storage-key "0"))
+               (catch :default _ nil))))
+
+(defn mine-on?
+  "Marking what I placed, by what this browser stored (s): on unless turned off."
+  [s]
+  (not= "0" s))
 
 (reg-fx :theme/apply
         (fn [[pref theme]]
@@ -293,9 +307,10 @@
     (let [v (model/new-id)] {:db (assoc db :voter v) :voter/store v})))
 
 (defn- own
-  "o as mine if it is a dot: my voter id as its :owner, none without one."
+  "o as mine if it is a dot or a sticky: my voter id as its :owner, none
+  without one."
   [db o]
-  (if (and (= :dot (:kind o)) (:voter db)) (assoc o :owner (:voter db)) (dissoc o :owner)))
+  (if (and (model/owned-kinds (:kind o)) (:voter db)) (assoc o :owner (:voter db)) (dissoc o :owner)))
 
 ;; tools, camera, misc
 
@@ -340,6 +355,12 @@
   [db]
   (when (= :board (:route db))
     (let [on? (not (:hand? db))] {:db (assoc db :hand? on?) :hand/store on?})))
+
+(defn mine-toggle
+  "Marks the dots and stickies I placed on my board, or stops; only here, no undo."
+  [db]
+  (when (= :board (:route db))
+    (let [on? (not (:mine? db))] {:db (assoc db :mine? on?) :mine/store on?})))
 
 (defn camera-pan [db dx dy] {:db (update db :camera geom/pan (- dx) (- dy))})
 (defn camera-zoom [db factor sx sy] {:db (update db :camera geom/zoom-at factor [sx sy])})
@@ -754,9 +775,9 @@
 
 (defn paste-objects
   "Pastes copied objects as new ones: fresh ids and groups, unlocked, on top,
-  stickies without votes, dots mine, connections only between pasted
-  objects. Beside the originals while they are in view (pasting again steps
-  further), else in the middle of the view."
+  stickies without votes, dots and stickies mine, connections only between
+  pasted objects. Beside the originals while they are in view (pasting again
+  steps further), else in the middle of the view."
   [db os]
   (when (= :board (:route db))
     (let [shapes (filter #(and (not= :connection (:kind %)) (every? (fn [k] (js/isFinite (k %))) [:x :y :w :h])) os)
@@ -926,6 +947,7 @@
                 :camera/zoom-step zoom-step
                 :tool/shapes shapes-key
                 :hand/toggle hand-toggle
+                :mine/toggle mine-toggle
                 :wheel wheel
                 :viewport set-viewport
                 :space set-space

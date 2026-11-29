@@ -86,6 +86,9 @@ can't think of right now. That's what a whiteboard is full of.
   to the selection). This browser remembers it.
 - Frames, boxes and shapes without a fill are grabbed by their outline;
   inside one you pan (hand mode) or draw a selection box.
+- Mark what I placed (the person beside the hand, on by default): my dots get a
+  pip in the middle and my sticky notes a small person in the corner, only on
+  my screen. This browser remembers it.
 - Keys for the tools: V select, T text, F frame, S shapes (again: the next
   shape), N sticky note, L connection, D dot, C counting box, X scale, Y
   two-axis scale. Picking the active tool again, by key
@@ -217,8 +220,10 @@ others on the board while you are connected, and are dropped when you leave,
 except your name in the history. The board keeps, per element, who changed it and when (the name and the
 time of each change); that history lasts as long as the board and goes into an
 export, so whoever gets an exported file sees those names and times too.
-Your browser keeps your name, theme and hand-mode choice in its local
-storage; nothing else is stored. Whoever runs the server, and any reverse proxy in front of it, can log
+Your browser keeps your name, theme, hand-mode and mark choices in its local
+storage, and a random voter id that tells your dots and sticky notes from
+others' (it goes with each one you place, and into an export); nothing else
+is stored. Whoever runs the server, and any reverse proxy in front of it, can log
 visitors' IP addresses; that is their setup, not dingsbums's.
 
 ## Security

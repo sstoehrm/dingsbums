@@ -138,6 +138,7 @@
   (is (not (ops/valid-object? {:id "d" :kind :dot :owner (apply str (repeat 65 "x"))})))
   (is (not (ops/valid-object? {:id "d" :kind :dot :owner "no spaces"})))
   (is (not (ops/valid-object? {:id "d" :kind :dot :owner nil})) "no owner is no key, not nil")
+  (is (ops/valid-object? {:id "s" :kind :sticky :owner "abc-1"}) "a sticky has one too")
   (is (ops/valid-object? {:id "m" :kind :counter :hidden? true}))
   (is (ops/valid-object? {:id "m" :kind :scale-x :hidden? false}))
   (is (not (ops/valid-object? {:id "m" :kind :counter :hidden? "true"})))
