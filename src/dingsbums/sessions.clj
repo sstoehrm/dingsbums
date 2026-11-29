@@ -1,6 +1,7 @@
 (ns dingsbums.sessions
   "All sessions in one atom: {sid {:objects {id obj} :log log :logged entries :clients {ch user}
-  :greeted #{ch} :empty-since ms-or-nil :lock obj}} (log: see dingsbums.log;
+  :greeted #{ch} :empty-since ms-or-nil :timer timer :lock obj}} (log: see dingsbums.log;
+  timer: the session's one timer, see ops/timer?;
   logged: the entries the last op added to it; greeted: the clients whose hello
   is answered, the ones sent what changes; lock: what server.clj holds to send
   a session's changes in order),
@@ -16,7 +17,9 @@
 
 (defn new-id [] (str (random-uuid)))
 
-(defn create [m sid now] (assoc m sid {:objects {} :log {} :clients {} :greeted #{} :empty-since now :lock (Object.)}))
+(defn create [m sid now]
+  (assoc m sid {:objects {} :log {} :clients {} :greeted #{} :empty-since now :timer ops/default-timer
+                :lock (Object.)}))
 
 (defn- when-exists [m sid f] (if (contains? m sid) (f m) m))
 
@@ -27,7 +30,7 @@
   (when-exists m sid (fn [m]
                        (let [{:keys [objects log]} (get m sid)
                              es (log/entries objects log ev by now)
-                             objects ((case op :op/upsert ops/upsert :op/patch ops/patch :op/delete ops/delete)
+                             objects ((case op :op/upsert ops/upsert :op/patch ops/patch :op/delete ops/delete :op/vote ops/vote)
                                       objects arg)]
                          (update m sid assoc
                                  ;; only a delete adds a deleted object's log
@@ -39,6 +42,11 @@
   "m with the session's board replaced, e.g. by an import, and its log with it."
   ([m sid objects] (replace-objects m sid objects {}))
   ([m sid objects lg] (when-exists m sid #(update % sid assoc :objects objects :log lg))))
+
+(defn set-timer
+  "m with the session's timer t (ops/timer?): the last one set wins."
+  [m sid t]
+  (when-exists m sid #(assoc-in % [sid :timer] t)))
 
 (defn- free-color
   "The lowest colour index no client of the session has."

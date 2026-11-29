@@ -11,6 +11,7 @@
             [dingsbums.log :as log]
             [dingsbums.model :as model]
             [dingsbums.ops :as ops]
+            [dingsbums.sound :as sound]
             [dingsbums.themes :as themes]))
 
 (def initial-db
@@ -19,23 +20,25 @@
    :camera {:x 0 :y 0 :zoom 1} :drag nil :editing nil :space? false :img-tick 0
    :viewport [1024 768] :theme nil :os-dark? false :hand? false :loading? false :sel-menu nil
    :name nil :naming nil :you nil :peers {} :cursor-sent ##-Inf :cursor-pending nil
-   :log {} :voter nil})
+   :log {} :timer ops/default-timer :timer-draft nil :timer-chimed nil :now 0 :voter nil})
 
 (def ^:private board-reset
   (select-keys initial-db [:objects :history :selection :tool :camera :drag :editing :message :online? :loading?
-                           :naming :you :peers :log :sel-menu :cursor-sent :cursor-pending]))
+                           :naming :you :peers :log :sel-menu :cursor-sent :cursor-pending
+                           :timer :timer-draft :timer-chimed :now]))
 
 (def send-interval 33)
 (def hit-px 6)
 (def max-image-chars 15000000)
-(def remote-events #{:op/upsert :op/patch :op/delete :session/snapshot :session/missing
-                     :presence/roster :presence/update :presence/left :log/all :log/add})
+(def remote-events #{:op/upsert :op/patch :op/delete :op/vote :session/snapshot :session/missing
+                     :presence/roster :presence/update :presence/left :log/all :log/add :timer/state})
 (def creating-tools #{:text :frame :shape :sticky :dot :counter :scale-x :scale-xy})
 
 (reg-fx :tube/send (fn [evs] (run! tubes/send! evs)))
 (reg-fx :set-hash (fn [h] (set! (.-hash js/location) h)))
 ;; the time on the clock pointer events' timeStamp uses
 (reg-fx :cursor/flush-later (fn [ms] (js/setTimeout #(dispatch [:cursor/flush (js/performance.now)]) ms)))
+(reg-fx :timer/chime (fn [_] (sound/chime!)))
 (reg-fx :clipboard/write (fn [s] (some-> js/navigator .-clipboard (.writeText s) (.catch (fn [_] nil)))))
 
 (def theme-storage-key "dingsbums-theme")
@@ -178,6 +181,7 @@
 (defn remote-upsert [db objs] {:db (prune (update db :objects ops/upsert objs))})
 (defn remote-patch [db patches] {:db (prune (update db :objects ops/patch patches))})
 (defn remote-delete [db ids] {:db (prune (update db :objects ops/delete ids))})
+(defn remote-vote [db v] {:db (update db :objects ops/vote v)})
 
 ;; who is here: the server tells me my id and colour and everyone's presence
 
@@ -202,7 +206,8 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted" :hid "hid the votes" :revealed "revealed the votes"})
+   :changed "changed" :deleted "deleted" :voted-up "voted up" :voted-down "voted down"
+   :hid "hid the votes" :revealed "revealed the votes"})
 
 (defn log-label [what] (log-labels what (name what)))
 
@@ -410,10 +415,25 @@
             (assoc db :selection (if shift? sel #{})
                       :drag {:type :band :start p :current p :shift? shift?})))))))
 
-(defn pointer-down [db {:keys [button] :as e}]
+(defn- vote-target
+  "[id dir] of the sticky vote button at p, when a click there votes: with
+  the Select tool, unless it is on a resize handle."
+  [db p]
+  (let [hit (hit-at db p)]
+    (when (and (= :select (:tool db)) (= :sticky (:kind hit)) (not (resize-target db p)))
+      (when-let [dir (geom/vote-at hit p)] [(:id hit) dir]))))
+
+(defn pointer-down
+  "A press: on a sticky's ▲ or ▼ a vote for everyone, as many as you click,
+  and nothing to undo; else it selects, drags or creates."
+  [db {:keys [button] :as e}]
   (when (<= button 1)
-    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))]
-      (with-ops (press db e (world db e)) ops))))
+    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))
+          p (world db e)
+          v (when (and (= button 0) (not (:space? db))) (vote-target db p))]
+      (if v
+        (with-ops (update db :objects ops/vote v) (conj ops [:op/vote v]))
+        (with-ops (press db e p) ops)))))
 
 (defn grip-down
   "A press on the selection toolbar's grip: moves the selection like a drag on it,
@@ -510,8 +530,8 @@
         {:db db}))))
 
 (defn dblclick [db e]
-  (let [hit (hit-at db (world db e))]
-    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)))
+  (let [p (world db e) hit (hit-at db p)]
+    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)) (not (vote-target db p)))
       {:db (assoc db :selection #{(:id hit)} :editing {:id (:id hit) :draft (:text hit "")})})))
 
 ;; text editing
@@ -734,9 +754,9 @@
 
 (defn paste-objects
   "Pastes copied objects as new ones: fresh ids and groups, unlocked, on top,
-  dots mine, connections only between pasted objects. Beside the originals
-  while they are in view (pasting again steps further), else in the middle of
-  the view."
+  stickies without votes, dots mine, connections only between pasted
+  objects. Beside the originals while they are in view (pasting again steps
+  further), else in the middle of the view."
   [db os]
   (when (= :board (:route db))
     (let [shapes (filter #(and (not= :connection (:kind %)) (every? (fn [k] (js/isFinite (k %))) [:x :y :w :h])) os)
@@ -757,13 +777,76 @@
               z (model/next-z objects)
               copies (map-indexed
                       (fn [i o]
-                        (cond-> (own db (-> o (dissoc :locked?) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i))))
+                        (cond-> (own db (-> (apply dissoc o :locked? ops/vote-keys) (assoc :id (or (fresh (:id o)) (model/new-id)) :z (+ z i))))
                           (:x o) (assoc :x (+ (:x o) dx) :y (+ (:y o) dy))
                           (:group o) (update :group fresh)
                           (:from o) (assoc :from (fresh (:from o)) :to (fresh (:to o)))))
                       (sort-by :z (concat shapes lines)))]
           (commit (assoc db :tool :select :selection (set (map :id copies)))
                   (into {} (map (juxt :id identity)) copies)))))))
+
+;; the timer: one per board, held by the server. Start, stop, reset and a
+;; new time apply here and go to the server, which tells everyone (me too);
+;; none of it goes into the undo history
+
+(defn timer-received
+  "The board's timer as the server has it. Running, the time field is off:
+  what I was typing in it goes. Another run than the one I know: I haven't
+  seen it run yet (:now 0), so if it already ran out, back online or
+  reloaded, it chimes only within chime-grace; the next tick sets :now."
+  [db t]
+  {:db (cond-> (assoc db :timer t)
+         (:ends t) (assoc :timer-draft nil)
+         (not= (:ends t) (:ends (:timer db))) (assoc :now 0))})
+
+(defn- timer-change
+  "db with timer t, sent to the server; nil when t is the timer as it is."
+  [db t now]
+  (when (not= t (:timer db))
+    {:db (assoc db :timer t :now now) :tube/send [[:timer/update t]]}))
+
+(defn timer-start [db now] (timer-change db (model/timer-start (:timer db) now) now))
+(defn timer-stop [db now] (timer-change db (model/timer-stop (:timer db) now) now))
+(defn timer-reset [db] (timer-change db (model/timer-reset (:timer db)) (:now db)))
+
+(defn timer-input [db s] {:db (assoc db :timer-draft s)})
+(defn timer-cancel [db] {:db (assoc db :timer-draft nil)})
+
+(defn timer-set
+  "Sets the timer to the typed time, which resets it; a time that isn't one
+  is dropped with a hint."
+  [db]
+  (when-let [text (:timer-draft db)]
+    (let [db (assoc db :timer-draft nil)]
+      (if-let [ms (model/parse-duration text)]
+        (or (timer-change db {:duration ms} (:now db)) {:db db})
+        {:db (assoc db :message "Type a time like 5, 4:30 or 1:00:00")}))))
+
+(def chime-grace
+  "A timer that ran out longer ago than this, in ms, before this client saw
+  it run (it joined or reloaded since) ends without a chime."
+  2000)
+
+(defn- chime?
+  "Whether the timer ending at `ends` chimes at now: it has run out, has not
+  chimed here yet, and this client saw it run (its last tick `was` before
+  the end; a hidden tab ticks seldom) or it ran out just now."
+  [{:keys [ends]} chimed was now]
+  (boolean (and ends (<= ends now) (not= ends chimed)
+                (or (< 0 was ends) (<= (- now ends) chime-grace)))))
+
+(defn clock-tick
+  "The time now, kept only when the running timer shows another second: its
+  window redraws for each. Running out chimes, once per run, on every client."
+  [db now]
+  (let [{:keys [timer timer-chimed] was :now} db
+        shown? (and (= :running (model/timer-state timer was))
+                    (not= (model/clock-text (model/timer-left timer was))
+                          (model/clock-text (model/timer-left timer now))))
+        chime (chime? timer timer-chimed was now)]
+    (when (or shown? chime)
+      (cond-> {:db (cond-> (assoc db :now now) chime (assoc :timer-chimed (:ends timer)))}
+        chime (assoc :timer/chime true)))))
 
 ;; import
 
@@ -819,6 +902,7 @@
                 :op/upsert remote-upsert
                 :op/patch remote-patch
                 :op/delete remote-delete
+                :op/vote remote-vote
                 :tube/connected tube-connected
                 :tube/disconnected tube-disconnected
                 :presence/roster presence-roster
@@ -874,6 +958,14 @@
                 :paste/text paste-text
                 :paste/image paste-image
                 :paste/objects paste-objects
+                :timer/state timer-received
+                :timer/start timer-start
+                :timer/stop timer-stop
+                :timer/reset timer-reset
+                :timer/input timer-input
+                :timer/cancel timer-cancel
+                :timer/set timer-set
+                :clock/tick clock-tick
                 :import/file import-file
                 :import/done import-done
                 :import/failed import-failed}]

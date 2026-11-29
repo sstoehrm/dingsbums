@@ -1,6 +1,7 @@
 (ns dingsbums.sessions-test
   (:require [clojure.test :refer [deftest is]]
             [dingsbums.log :as log]
+            [dingsbums.ops :as ops]
             [dingsbums.sessions :as s]))
 
 (def a {:id "a" :kind :sticky})
@@ -8,13 +9,18 @@
 
 (deftest create-and-object-ops
   (let [m (s/create {} "s1" 100)]
-    (is (= {:objects {} :log {} :clients {} :greeted #{} :empty-since 100} (dissoc (get m "s1") :lock)))
+    (is (= {:objects {} :log {} :clients {} :greeted #{} :empty-since 100 :timer ops/default-timer}
+           (dissoc (get m "s1") :lock)))
     (is (not= (get-in m ["s1" :lock]) (get-in (s/create m "s2" 100) ["s2" :lock])) "a lock of its own")
     (is (= {"a" a "ab" ab} (get-in (s/apply-op m "s1" [:op/upsert [a ab]] "Ada" 10) ["s1" :objects])))
     (is (= {} (get-in (-> m (s/apply-op "s1" [:op/upsert [a ab]] "Ada" 10) (s/apply-op "s1" [:op/delete ["a"]] "Ada" 20))
                       ["s1" :objects])))
     (is (= {"x" a} (get-in (s/replace-objects m "s1" {"x" a}) ["s1" :objects])))
     (is (= m (s/apply-op m "nope" [:op/upsert [a]] "Ada" 10)) "unknown session: no-op, nothing created")
+    (is (= 2 (get-in (-> m (s/apply-op "s1" [:op/upsert [a]] "Ada" 10) (s/apply-op "s1" [:op/vote ["a" :up]] "Ada" 20)
+                         (s/apply-op "s1" [:op/vote ["a" :up]] "Bo" 21))
+                     ["s1" :objects "a" :up]))
+        "votes add up")
     (is (= m (s/join m "nope" :ch "u")))))
 
 (deftest ops-are-applied-and-logged
@@ -68,6 +74,17 @@
     (is (= m (s/set-presence m "nope" :c1 {:name "x"})))
     (is (= 0 (get-in (-> m (s/leave "s1" :c1 5) (s/join "s1" :c3 "u3")) ["s1" :clients :c3 :color]))
         "a freed colour goes to the next one to join")))
+
+(deftest one-timer-per-session
+  (let [m (s/create {} "s1" 0)
+        running {:duration 60000 :ends 1700000000000}
+        m2 (s/set-timer m "s1" running)]
+    (is (= ops/default-timer (get-in m ["s1" :timer])) "five minutes, not running")
+    (is (= running (get-in m2 ["s1" :timer])))
+    (is (= {:duration 60000 :left 5} (get-in (s/set-timer m2 "s1" {:duration 60000 :left 5}) ["s1" :timer]))
+        "the last one wins")
+    (is (= m (s/set-timer m "nope" running)) "unknown session: no-op, nothing created")
+    (is (= running (get-in (s/replace-objects m2 "s1" {"x" a}) ["s1" :timer])) "an import leaves it")))
 
 (deftest ids-are-random-uuids
   (is (re-matches #"[0-9a-f-]{36}" (s/new-id)))

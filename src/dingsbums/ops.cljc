@@ -1,6 +1,9 @@
 (ns dingsbums.ops
-  "Object ops shared by server and client. objects is a map {id obj}."
+  "Object ops shared by server and client, and the check of a session's
+  timer. objects is a map {id obj}."
   (:require [clojure.string :as str]))
+
+(defn- finite? [x] (and (number? x) #?(:clj (Double/isFinite (double x)) :cljs (js/isFinite x))))
 
 (defn id?
   "s is an id: 1–64 of [A-Za-z0-9_-]. Object ids are, and a voter's."
@@ -18,7 +21,10 @@
    :x number? :y number? :w number? :h number? :z number?
    :fill #(or (nil? %) (string? %))
    :text string? :color string? :src string? :from string? :to string? :group string?
-   :locked? boolean? :owner id? :hidden? boolean?})
+   :locked? boolean? :owner id? :hidden? boolean?
+   :up nat-int? :down nat-int?})
+
+(def vote-keys "A sticky's vote counts: they change only by :op/vote." [:up :down])
 
 (defn valid-object?
   "o is a board object: an :id (1–64 of [A-Za-z0-9_-]) and a known :kind, only
@@ -34,9 +40,24 @@
        (every? (fn [[k v]] (or (= k :id) (and (geometry-keys k) (number? v)))) p)))
 
 (defn upsert
-  "objects with each valid obj of objs put under its :id; invalid ones are skipped."
+  "objects with each valid obj of objs put under its :id; invalid ones are
+  skipped. One already there keeps its vote counts: a vote sent meanwhile
+  would be lost."
   [objects objs]
-  (into objects (comp (filter valid-object?) (map (juxt :id identity))) objs))
+  (reduce (fn [m o]
+            (if (valid-object? o)
+              (assoc m (:id o) (if-let [old (get m (:id o))]
+                                 (merge (apply dissoc o vote-keys) (select-keys old vote-keys))
+                                 o))
+              m))
+          objects objs))
+
+(defn vote
+  "objects with one more vote, dir :up or :down, on sticky id; anything else as it is."
+  [objects [id dir]]
+  (if (= :sticky (:kind (get objects id)))
+    (update-in objects [id dir] (fnil inc 0))
+    objects))
 
 (defn cascade-ids
   "The set of ids plus the ids of connections whose :from or :to is one of them."
@@ -57,14 +78,31 @@
           objects patches))
 
 (defn op?
-  "ev is a well-formed [:op/upsert [obj ...]], [:op/patch [patch ...]] or [:op/delete [id ...]]."
+  "ev is a well-formed [:op/upsert [obj ...]], [:op/patch [patch ...]], [:op/delete [id ...]]
+  or [:op/vote [id dir]] (dir :up or :down)."
   [ev]
   (and (vector? ev) (= 2 (count ev)) (sequential? (second ev))
        (case (first ev)
          :op/upsert (every? valid-object? (second ev))
          :op/patch (every? valid-patch? (second ev))
          :op/delete (every? string? (second ev))
+         :op/vote (let [[id dir :as v] (second ev)] (and (= 2 (count v)) (string? id) (contains? #{:up :down} dir)))
          false)))
+
+(def max-duration "The longest the timer can be set to, in ms: a day." (* 24 60 60 1000))
+(def default-timer "A session's timer to begin with: five minutes, not running." {:duration (* 5 60 1000)})
+
+(defn timer?
+  "t is a session's timer: its set :duration (ms, more than 0, at most a
+  day) and, running, the epoch ms it :ends at or, paused, the ms it had
+  :left; not both, nothing else."
+  [t]
+  (let [ms? #(and (finite? %) (not (neg? %)))]
+    (boolean (and (map? t) (every? #{:duration :ends :left} (keys t))
+                  (finite? (:duration t)) (< 0 (:duration t) (inc max-duration))
+                  (not (and (contains? t :ends) (contains? t :left)))
+                  (or (not (contains? t :ends)) (ms? (:ends t)))
+                  (or (not (contains? t :left)) (ms? (:left t)))))))
 
 (def max-name-length 32)
 (def default-name "The name of someone who gave none." "Guest")
@@ -73,8 +111,6 @@
   sees its halves (no lookbehind, old Safari can't parse it), Java one char."
   #"[\uD800-\uDBFF][\uDC00-\uDFFF]|[\x00-\x1f\x7f\uD800-\uDFFF]")
 (def max-selection 10000)
-
-(defn- finite? [x] (and (number? x) #?(:clj (Double/isFinite (double x)) :cljs (js/isFinite x))))
 
 (defn blank-junk
   "s with what a name must not contain, control characters and half a surrogate

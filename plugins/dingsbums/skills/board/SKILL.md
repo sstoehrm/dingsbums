@@ -48,6 +48,8 @@ gets the whole object dropped.
 | `:src` | `"images/<id>.png"` (file in the tar) or a `data:` URL (`:image`) |
 | `:group` | any string; objects sharing it select and move together |
 | `:locked?` | `true`: can't be moved, edited or deleted until unlocked |
+| `:up :down` | whole numbers ≥ 0: a `:sticky`'s up and down votes (leave out for none) |
+
 | `:owner` | string, like `:id` (`:dot`): the voter id of the browser that placed it; leave it out, and the dot is nobody's |
 | `:hidden?` | `true` (`:counter :scale-x :scale-xy`): a hidden vote; each person sees only their own dots in it, and dots without `:owner` no one, until it is revealed |
 
@@ -56,7 +58,7 @@ The kinds, with the size the app gives them:
 | Kind | Looks like | Default size |
 | --- | --- | --- |
 | `:text` | bare text, no box | 200×50 |
-| `:sticky` | flat coloured note, text inside; default fill `#fff176` | 200×200 |
+| `:sticky` | flat coloured note, text inside, ▲ and ▼ vote buttons with their counts in the bottom right; default fill `#fff176` | 200×200 |
 | `:frame` | thin rounded outline; **no title of its own**: put a `:text` above it | 400×300 |
 | `:shape` | outlined rect, circle (ellipse in its box), star or block arrow; optional fill | 120×120 |
 | `:image` | the picture, stretched to the box | its own |

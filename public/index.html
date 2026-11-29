@@ -76,7 +76,7 @@
   .app { position: fixed; inset: 0; overflow: hidden; background: var(--bg); }
   .board { touch-action: none; }
   .peers { position: absolute; inset: 0; pointer-events: none; }
-  .session-bar, .toolbar, .zoom-bar, .sel-toolbar { position: absolute; display: flex; gap: 6px; align-items: center;
+  .session-bar, .toolbar, .zoom-bar, .timer-window, .sel-toolbar { position: absolute; display: flex; gap: 6px; align-items: center;
     background: var(--panel); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px; }
   /* navigation: translucent and blurred over the board */
   /* the top left: the session bar, who is here below it */
@@ -115,6 +115,21 @@
     color: var(--text-muted); pointer-events: none; }
   .toolbar button.active, .zoom-bar button.active { border-color: var(--accent); background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent); }
   .zoom-bar { right: 12px; bottom: 12px; }
+  /* the board's timer above the zoom bar: running strong, paused or idle muted, run out in the accent */
+  .timer-window { right: 12px; bottom: 68px; flex-direction: column; align-items: stretch; }
+  .timer-window.finished { border-color: var(--accent); }
+  .timer-window .clock { font-size: 32px; line-height: 1.1; text-align: center; font-variant-numeric: tabular-nums;
+    color: var(--text-muted); }
+  .timer-window.running .clock { color: var(--text-strong); }
+  .timer-window.finished .clock { color: var(--accent); }
+  .timer-window .bar { height: 3px; border-radius: 2px; background: var(--panel-border); overflow: hidden; }
+  .timer-window .bar span { display: block; height: 100%; background: var(--accent); }
+  .timer-window .row { display: flex; gap: 6px; }
+  .timer-time { width: 8ch; flex: 1; min-width: 0; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums;
+    text-align: center; padding: 6px 4px; border: 1px solid var(--panel-border); border-radius: 4px;
+    background: var(--panel); color: inherit; }
+  .timer-time:disabled { opacity: 0.6; }
+  .timer-window button:disabled { cursor: default; opacity: 0.5; }
   .zoom { font-size: 13px; min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
   .sep { align-self: stretch; width: 1px; background: var(--panel-border); margin: 4px; }
   .sel-toolbar { z-index: 2; }

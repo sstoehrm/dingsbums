@@ -45,9 +45,9 @@
 
 (defn- lock-of
   "Session sid's lock, nil for an unknown sid. Held from changing a session to
-  sending what changed, and while a newcomer is greeted and sent the board, log
-  and roster: so it gets each change once, in those or after them, and every
-  client hears of changes in the order they happened."
+  sending what changed, and while a newcomer is greeted and sent the board,
+  timer, log and roster: so it gets each change once, in those or after
+  them, and every client hears of changes in the order they happened."
   [sid]
   (get-in @s/sessions [sid :lock]))
 
@@ -62,8 +62,10 @@
       (= ev [:session/hello])
       (if l
         (locking l
-          (let [{:keys [objects log clients]} (get (swap! s/sessions s/greet sid ch) sid)]
+          (let [{:keys [objects log clients timer]} (get (swap! s/sessions s/greet sid ch) sid)]
             (http/send! ch (pr-str [:session/snapshot objects]))
+            ;; a running timer counts down for a newcomer, or a reload, too
+            (http/send! ch (pr-str [:timer/state timer]))
             ;; the most recently deleted objects' too: an undo brings one back with its history
             (http/send! ch (pr-str [:log/all log]))
             (when-let [me (get clients ch)]
@@ -79,6 +81,12 @@
       (locking l
         (when-let [me (get-in (swap! s/sessions s/set-presence sid ch (second ev)) [sid :clients ch])]
           (send-to! sid ch (pr-str [:presence/update (assoc (second ev) :id (:id me))]))))
+
+      ;; everyone, the sender too, gets the session's one timer as it now is
+      (and (vector? ev) (= 2 (count ev)) (= :timer/update (first ev)) (ops/timer? (second ev)))
+      (locking l
+        (let [t (get-in (swap! s/sessions s/set-timer sid (second ev)) [sid :timer])]
+          (send-to! sid nil (pr-str [:timer/state t]))))
 
       ;; the op to the others, then what it did to everyone: the sender
       ;; learns the server's name and time for it too

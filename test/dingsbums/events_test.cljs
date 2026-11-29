@@ -49,7 +49,8 @@
   (is (nil? (ev/key-action {:key "ArrowLeft" :alt? true})) "Alt+arrow is the browser's back/forward")
   (is (nil? (ev/key-action {:key "ArrowLeft" :ctrl? true})))
   (is (nil? (ev/key-action {:key "c" :ctrl? true})) "browser copy untouched")
-  (is (nil? (ev/key-action {:key "a"}))))
+  (is (nil? (ev/key-action {:key "a"})))
+  (is (nil? (ev/key-action {:key "m"})) "no timer tool: the timer has a window of its own"))
 
 (deftest wheel
   (let [cam (fn [db e] (get-in (ev/wheel db (merge {:dx 0 :dy 0 :sx 0 :sy 0} e)) [:db :camera]))
@@ -699,7 +700,137 @@
     (is (= [:created :moved] (mapv :what (get-in @state/app-db [:log "a"]))) "and the log")
     (dispatch-sync [:history/undo])
     (is (= (pr-str [:op/upsert [sticky]]) (last (sent))))
+    (push! ws [:timer/state {:duration 60000 :left 5}])
+    (t/flush!)
+    (is (= {:duration 60000 :left 5} (:timer @state/app-db)) "the timer comes in")
+    (dispatch-sync [:timer/start 1000])
+    (is (= (pr-str [:timer/update {:duration 60000 :ends 1005}]) (last (sent))) "and goes out")
+    (dispatch-sync [:clock/tick 1500])
+    (is (= 1005 (:timer-chimed @state/app-db)) "a chime without Web Audio does nothing")
     (t/check-errors!)))
+
+(def timer {:duration 300000})
+(def running {:duration 300000 :ends 301000})
+
+(deftest the-timer
+  (testing "one per board, five minutes to begin with; the server's state is everyone's"
+    (is (= ops/default-timer (:timer ev/initial-db)))
+    (is (contains? ev/remote-events :timer/state))
+    (is (= running (get-in (ev/timer-received board running) [:db :timer]))))
+  (testing "start, stop and reset change it here and go to the server, but not into the undo history"
+    (let [fx (ev/timer-start board 1000)]
+      (is (= running (get-in fx [:db :timer])))
+      (is (= [[:timer/update running]] (:tube/send fx)))
+      (is (= {:undo [] :redo []} (get-in fx [:db :history])))
+      (is (= 1000 (get-in fx [:db :now])) "shows the start at once")
+      (let [fx (ev/timer-stop (:db fx) 61000)
+            paused {:duration 300000 :left 240000}]
+        (is (= paused (get-in fx [:db :timer])))
+        (is (= [[:timer/update paused]] (:tube/send fx)))
+        (is (= {:duration 300000 :ends 340000} (get-in (ev/timer-start (:db fx) 100000) [:db :timer]))
+            "on from where it stopped")
+        (let [fx (ev/timer-reset (:db fx))]
+          (is (= timer (get-in fx [:db :timer])))
+          (is (= [[:timer/update timer]] (:tube/send fx)))
+          (is (= {:undo [] :redo []} (get-in fx [:db :history])))))))
+  (testing "nothing to do: nothing"
+    (is (nil? (ev/timer-stop board 1000)))
+    (is (nil? (ev/timer-reset board)))
+    (is (nil? (ev/timer-start (assoc board :timer running) 1000)) "already running"))
+  (testing "another board starts with its own"
+    (let [db (:db (ev/route-changed (assoc board :timer running :timer-chimed 301000 :now 5) "s2"))]
+      (is (= ops/default-timer (:timer db)))
+      (is (nil? (:timer-chimed db)))
+      (is (= 0 (:now db))))))
+
+(deftest timer-time-input
+  (testing "typing keeps a draft; a valid time is set, resets the timer and goes to the server"
+    (let [db (:db (ev/timer-input (assoc board :timer {:duration 300000 :left 5}) "4:30"))
+          _ (is (= "4:30" (:timer-draft db)))
+          fx (ev/timer-set db)]
+      (is (= {:duration 270000} (get-in fx [:db :timer])))
+      (is (nil? (get-in fx [:db :timer-draft])))
+      (is (= [[:timer/update {:duration 270000}]] (:tube/send fx)))
+      (is (= {:undo [] :redo []} (get-in fx [:db :history])) "no undo step")))
+  (testing "the same time on a paused timer resets it"
+    (is (= timer (get-in (ev/timer-set (:db (ev/timer-input (assoc board :timer {:duration 300000 :left 5}) "5"))) [:db :timer]))))
+  (testing "the time it already is: nothing to send"
+    (let [fx (ev/timer-set (:db (ev/timer-input board "5:00")))]
+      (is (nil? (:tube/send fx)))
+      (is (nil? (get-in fx [:db :timer-draft])))))
+  (testing "an invalid time is dropped with a hint"
+    (let [fx (ev/timer-set (:db (ev/timer-input board "soon")))]
+      (is (= timer (get-in fx [:db :timer])))
+      (is (nil? (:tube/send fx)))
+      (is (nil? (get-in fx [:db :timer-draft])))
+      (is (string? (get-in fx [:db :message])))))
+  (testing "no draft (nothing typed): nothing"
+    (is (nil? (ev/timer-set board))))
+  (testing "Escape drops the draft"
+    (is (nil? (get-in (ev/timer-cancel (:db (ev/timer-input board "1"))) [:db :timer-draft]))))
+  (testing "someone starting the timer drops my draft: the field is off while it runs"
+    (is (nil? (get-in (ev/timer-received (assoc board :timer-draft "1") running) [:db :timer-draft])))
+    (is (= "1" (get-in (ev/timer-received (assoc board :timer-draft "1") {:duration 300000 :left 5}) [:db :timer-draft])))))
+
+(deftest clock-ticks
+  (let [db (assoc board :now 1000 :timer running)]
+    (is (nil? (ev/clock-tick (assoc board :now 1000) 5000)) "not running: nothing to redraw")
+    (is (nil? (ev/clock-tick (assoc db :timer {:duration 300000 :left 5}) 5000)) "paused: nothing")
+    (is (nil? (ev/clock-tick db 1500)) "the same second shown: nothing")
+    (is (= {:db (assoc db :now 2000)} (ev/clock-tick db 2000)) "the next second, no chime")
+    (testing "running out chimes, once"
+      (let [fx (ev/clock-tick (assoc db :now 300900) 301100)]
+        (is (= 301100 (get-in fx [:db :now])) "shows 0:00")
+        (is (true? (:timer/chime fx)))
+        (is (nil? (ev/clock-tick (:db fx) 301400)) "then it rests")
+        (testing "and again for the next run"
+          (let [again (assoc (:db fx) :timer {:duration 300000 :ends 700000})]
+            (is (nil? (:timer/chime (ev/clock-tick again 400000))))
+            (is (true? (:timer/chime (ev/clock-tick (:db (ev/clock-tick again 699500)) 700100))))))))
+    (testing "a tab that ticks seldom, hidden, chimes once it sees the timer ran out"
+      (is (true? (:timer/chime (ev/clock-tick (assoc db :now 250000) 330000)))))
+    (testing "joining or reloading into a timer that ran out: a chime only within 2 s of the end"
+      (let [joined (assoc db :now 0)]
+        (is (true? (:timer/chime (ev/clock-tick joined 302500))))
+        (let [fx (ev/clock-tick joined 304000)]
+          (is (nil? (:timer/chime fx)))
+          (is (= 304000 (get-in fx [:db :now])) "shows 0:00")
+          (is (nil? (ev/clock-tick (:db fx) 304250)) "and stays quiet"))))
+    (testing "back online after a run I missed, with the time of an older one: quiet too"
+      (let [back (:db (ev/timer-received (assoc board :now 5000) {:duration 60000 :ends 900000}))]
+        (is (nil? (:timer/chime (ev/clock-tick back 2000000))))))
+    (testing "a run started elsewhere while I watch chimes at its end"
+      (let [db (:db (ev/timer-received (assoc board :now 5000) {:duration 60000 :ends 900000}))
+            db (:db (ev/clock-tick db 841000))]
+        (is (true? (:timer/chime (ev/clock-tick db 960000))))))
+    (testing "my own start coming back keeps the time"
+      (is (= 1000 (get-in (ev/timer-received db running) [:db :now]))))))
+
+(deftest sticky-voting
+  (let [db (assoc with-objs :online? true)
+        {:keys [up down]} (geom/vote-buttons sticky)
+        click (fn [db r] (ev/pointer-down db (apply pe (geom/center r))))]
+    (testing "a click on ▲ or ▼ counts a vote for everyone; it neither selects nor drags"
+      (let [fx (click db up)]
+        (is (= 1 (get-in fx [:db :objects "a" :up])))
+        (is (= [[:op/vote ["a" :up]]] (:tube/send fx)))
+        (is (= #{} (get-in fx [:db :selection])))
+        (is (nil? (get-in fx [:db :drag])))
+        (is (= [] (get-in fx [:db :history :undo])) "not undone: a vote is a vote")
+        (is (= 1 (get-in (click (:db fx) down) [:db :objects "a" :down])))
+        (is (= 2 (get-in (click (:db fx) up) [:db :objects "a" :up])) "as often as you like")))
+    (testing "on a locked note too: locked in place for the vote"
+      (is (= 1 (get-in (click (assoc-in db [:objects "a" :locked?] true) up) [:db :objects "a" :up]))))
+    (testing "with another tool, or beside the buttons, a click does what it did"
+      (is (nil? (get-in (click (assoc db :tool :connection) up) [:db :objects "a" :up])))
+      (is (= #{"a"} (get-in (ev/pointer-down db (pe 50 20)) [:db :selection]))))
+    (testing "a double click on them votes twice and does not edit"
+      (is (nil? (ev/dblclick db (apply pe (geom/center up))))))
+    (testing "the others' votes"
+      (is (= 1 (get-in (ev/remote-vote db ["a" :down]) [:db :objects "a" :down]))))
+    (testing "copies start without votes"
+      (is (not-any? :up (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1)])))))
+    (is (= "voted up" (ev/log-label :voted-up)))))
 
 ;; hidden votes
 

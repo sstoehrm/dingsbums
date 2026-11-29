@@ -226,6 +226,32 @@
    [:span.zoom (str (js/Math.round (* 100 zoom)) "%")]
    [:button {:title "Zoom in" :aria-label "Zoom in" :on-click [:camera/zoom-step 1.25]} (icons :plus)]])
 
+(def ^:private timer-keydown
+  (fn [^js e]
+    (case (.-key e)
+      "Escape" (do (.preventDefault e) (dispatch [:timer/cancel]) (.blur (.-target e)))
+      "Enter" (.blur (.-target e))
+      nil)))
+
+;; the board's one timer, the same for everyone, above the zoom bar
+(defc timer-window [] [timer [:timer] now [:now] draft [:timer-draft]
+                       state (model/timer-state timer now)
+                       left (model/timer-left timer now)]
+  [:div.timer-window {:class (name state) :role "group" :aria-label "Timer"}
+   [:div.clock {:role "timer"} (model/clock-text left)]
+   [:div.bar [:span {:style {:width (str (* 100 (/ left (:duration timer))) "%")}}]]
+   [:div.row
+    [:input.timer-time {:value (or draft (model/clock-text (:duration timer)))
+                        :aria-label "Time: minutes, m:ss or h:mm:ss" :title "Time: minutes, m:ss or h:mm:ss"
+                        :disabled (= :running state)
+                        :on-input (fn [^js e] (dispatch [:timer/input (.. e -target -value)]))
+                        :on-change (fn [_] (dispatch [:timer/set]))
+                        :on-keydown timer-keydown}]
+    (if (= :running state)
+      [:button {:title "Pause" :on-click (fn [_] (dispatch [:timer/stop (js/Date.now)]))} "Stop"]
+      [:button {:on-click (fn [_] (dispatch [:timer/start (js/Date.now)]))} "Start"])
+    [:button {:disabled (= :idle state) :on-click [:timer/reset]} "Reset"]]])
+
 (def ^:private layer-moves
   [[:front "Bring to front" "Home"] [:forward "Bring forward"] [:backward "Send backward"]
    [:back "Send to back" "End"]])
@@ -340,13 +366,14 @@
 
 (defc text-editor [] [editing [:editing] objects [:objects] cam [:camera]
                       o (get objects (:id editing))
+                      r (geom/text-rect o)
                       draft (or (:draft editing) "")
                       zoom (:zoom cam)
                       pos (geom/world->screen cam [(:x o) (:y o)])
                       pad (geom/text-padding (:kind o))
-                      size (:size (board/fit draft (:w o) (:h o) pad))
+                      size (:size (board/fit draft (:w r) (:h r) pad))
                       style {:left (str (first pos) "px") :top (str (second pos) "px")
-                             :width (str (* zoom (:w o)) "px") :height (str (* zoom (:h o)) "px")
+                             :width (str (* zoom (:w r)) "px") :height (str (* zoom (:h r)) "px")
                              :font-family board/font-family :font-size (str (* zoom size) "px") :padding (str (* zoom pad) "px")
                              :color (or (model/text-color objects o) "var(--text-strong)")}]
   [:textarea.text-editor {:style style :value draft :ref focus!
@@ -364,6 +391,7 @@
      [:div.corner [session-bar] [people]]
      [toolbar]
      [zoom-bar]
+     [timer-window]
      [tool-hint]
      [selection-toolbar]
      (when editing-id [text-editor])
