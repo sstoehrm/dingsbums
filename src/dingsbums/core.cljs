@@ -4,6 +4,7 @@
             [hammer.core :refer [mount! dispatch]]
             [hammer.state :as state]
             [dingsbums.events :as events]
+            [dingsbums.sound :as sound]
             [dingsbums.themes :as themes]
             [dingsbums.views :as views]))
 
@@ -152,7 +153,10 @@
   (.addEventListener js/window "paste" on-paste)
   (.addEventListener js/window "resize" on-resize)
   (on-resize)
-  ;; running timers count down; the event does nothing while none runs
+  ;; the timer's chime may play only after a gesture
+  (.addEventListener js/window "pointerdown" sound/unlock! #js {:capture true})
+  (.addEventListener js/window "keydown" sound/unlock! #js {:capture true})
+  ;; the running timer counts down; the event does nothing while it doesn't run
   (js/setInterval #(dispatch [:clock/tick (js/Date.now)]) 250)
   (dispatch [:route/changed (hash-id)]))
 

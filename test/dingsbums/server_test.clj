@@ -28,12 +28,17 @@
 (defn- create! [] (:id (json/parse-string (:body (req :post "/api/sessions")) true)))
 
 (defn- connect
-  "A client of session sid; the log's messages are dropped unless log? is given."
-  [sid & [log?]]
+  "A client of session sid; the log's and the timer's messages are dropped
+  unless :log or :timer is among keep."
+  [sid & keep]
   (let [q (LinkedBlockingQueue.)
+        keep (set keep)
         c (ws/websocket {:uri (str "ws://" *base* "/ws?session=" sid)
                          :on-message (fn [_ data _]
-                                       (let [s (str data)] (when (or log? (not (str/starts-with? s "[:log/"))) (.put q s))))
+                                       (let [s (str data)]
+                                         (when-not (or (and (not (keep :log)) (str/starts-with? s "[:log/"))
+                                                       (and (not (keep :timer)) (str/starts-with? s "[:timer/")))
+                                           (.put q s))))
                          :on-close (fn [_ _ _] (.put q "closed"))})]
     {:conn c :q q}))
 
@@ -54,7 +59,7 @@
     (let [m (recv c)]
       (case (first m)
         :session/snapshot (recur m)
-        (:presence/update :log/all :log/add) (recur snap)
+        (:presence/update :log/all :log/add :timer/state) (recur snap)
         snap))))
 
 (defn- hello-both!
@@ -171,6 +176,36 @@
         (is (quiet? c2))
         (is (= {"a" a} objects) "the newcomer's board has the change")
         (is (= [:created] (mapv :what (get lg "a"))) "and its history, once")))))
+
+(deftest one-timer-for-everyone
+  (let [sid (create!) c1 (connect sid :timer) c2 (connect sid :timer)
+        running {:duration 60000 :ends 1700000000000}]
+    (send! c1 [:session/hello])
+    (is (= [:session/snapshot {}] (recv c1)))
+    (is (= [:timer/state ops/default-timer] (recv c1)) "right after the board: five minutes, not running")
+    (is (= :presence/roster (first (recv c1))))
+    (hello! c2)
+    (is (= :presence/update (first (recv c1))) "c2 joined")
+    (send! c2 [:timer/update running])
+    (is (= [:timer/state running] (recv c1)))
+    (is (= [:timer/state running] (recv c2)) "the sender too")
+    (is (= running (get-in @s/sessions [sid :timer])))
+    (doseq [bad [{:duration 0} {:duration 60000 :ends 5 :left 5} {:duration 60000 :x 1} [:duration 1] nil]]
+      (send! c1 [:timer/update bad]))
+    (send! c1 [:timer/update running :extra])
+    (is (quiet? c2) "an invalid timer is dropped")
+    (is (quiet? c1))
+    (is (= running (get-in @s/sessions [sid :timer])))
+    (let [c3 (connect sid :timer)]
+      (send! c3 [:session/hello])
+      (recv c3)
+      (is (= [:timer/state running] (recv c3)) "a newcomer, or a reload, sees it running")
+      (is (= :presence/update (first (recv c1))) "c3 joined"))
+    (let [tar (tar/export-session {"a" a} {})]
+      (is (= 204 (:status (req :post (str "/api/sessions/" sid "/import") {:body tar}))))
+      (is (= running (get-in @s/sessions [sid :timer])) "an import leaves the timer")
+      (is (= :session/snapshot (first (recv c1))))
+      (is (quiet? c1) "and sends none"))))
 
 (deftest unknown-session-is-told-and-closed
   (let [c (connect "nope")]

@@ -8,7 +8,7 @@
             [dingsbums.ops :as ops]))
 
 (def default-size {:text [200 50] :frame [400 300] :shape [120 120] :sticky [200 200]
-                   :dot [24 24] :counter [300 200] :scale-x [500 160] :scale-xy [400 400] :timer [240 120]})
+                   :dot [24 24] :counter [300 200] :scale-x [500 160] :scale-xy [400 400]})
 (def fixed-size-kinds "Kinds that keep their default size: dots in a vote stay alike." #{:dot})
 
 (defn resizable?
@@ -17,7 +17,6 @@
   (boolean (and o (not (:locked? o)) (not= :connection (:kind o)) (not (fixed-size-kinds (:kind o))))))
 
 (def sticky-fill "#fff176")
-(def timer-duration "A new timer's time, in ms: five minutes." (* 5 60 1000))
 (def dot-fill "#e57373")
 (def scale-max
   "A scale runs from 0 to this, on each axis."
@@ -54,8 +53,7 @@
   [objects kind rect extra]
   (merge {:id (new-id) :kind kind :z (next-z objects)}
          (select-keys rect [:x :y :w :h])
-         (case kind :sticky {:fill sticky-fill :text ""} :text {:text ""} :dot {:fill dot-fill}
-               :timer {:duration timer-duration} {})
+         (case kind :sticky {:fill sticky-fill :text ""} :text {:text ""} :dot {:fill dot-fill} {})
          extra))
 
 (defn expand-groups
@@ -143,7 +141,8 @@
            (when (= :scale-xy (:kind box)) (str " · " (.toFixed (* scale-max ay) 1))))
       "Ø –")))
 
-(def run-keys "A timer's running state, beside its set :duration." [:ends :left])
+;; the board's timer, one per session (ops/timer?): its set :duration, and
+;; running the epoch ms it :ends at, paused the ms it had :left
 
 (defn timer-state
   "A timer at epoch ms now: :idle (at its set time), :running, :paused or :finished."
@@ -170,7 +169,7 @@
     (-> o (assoc :left (- (:ends o) now)) (dissoc :ends))
     o))
 
-(defn timer-reset "The timer back at its set time, not running." [o] (apply dissoc o run-keys))
+(defn timer-reset "The timer back at its set time, not running." [o] (dissoc o :ends :left))
 
 (defn clock-text
   "ms as m:ss, or h:mm:ss from an hour on, in whole seconds rounded up: a
@@ -193,27 +192,6 @@
              (re-matches #"\d+(:\d+){1,2}" s)
              (* 1000 (reduce (fn [acc n] (+ (* 60 acc) (js/parseInt n 10))) 0 (str/split s #":"))))]
     (when (and ms (< 0 ms (inc ops/max-duration))) ms)))
-
-(defn duration-changes
-  "Sets the time of unlocked timer id, which resets it."
-  [objects id ms]
-  (let [o (get objects id)]
-    (if (and o (= :timer (:kind o)) (not (:locked? o)) (not= ms (:duration o)))
-      {id (-> o timer-reset (assoc :duration ms))}
-      {})))
-
-(defn- keep-runs
-  "changes with each timer's running state as it is in objects: undo and redo
-  set things back, not whether a timer runs. One whose time they change is
-  reset, as setting its time does."
-  [objects changes]
-  (into {} (map (fn [[id o]]
-                  (let [cur (get objects id)]
-                    [id (if (and o cur (= :timer (:kind o)))
-                          (cond-> (timer-reset o)
-                            (= (:duration o) (:duration cur)) (merge (select-keys cur run-keys)))
-                          o)])))
-        changes))
 
 (defn- step-up
   "v with each selected object one place up, past the unselected one above it."
@@ -308,7 +286,7 @@
 
 (defn- step [db from to k]
   (if-let [e (peek (get-in db [:history from]))]
-    (let [changes (keep-runs (:objects db) (k e))]
+    (let [changes (k e)]
       [(-> db
            (update-in [:history from] pop)
            (update-in [:history to] (fnil conj []) e)

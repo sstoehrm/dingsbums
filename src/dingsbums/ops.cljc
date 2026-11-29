@@ -1,26 +1,20 @@
 (ns dingsbums.ops
-  "Object ops shared by server and client. objects is a map {id obj}."
+  "Object ops shared by server and client, and the check of a session's
+  timer. objects is a map {id obj}."
   (:require [clojure.string :as str]))
 
 (defn- finite? [x] (and (number? x) #?(:clj (Double/isFinite (double x)) :cljs (js/isFinite x))))
 
-(def max-duration "The longest a timer can be set to, in ms: a day." (* 24 60 60 1000))
-
 (def ^:private field-ok
-  "Every key an object may have, with the check its value must pass. A timer
-  has its set time as :duration (ms); running, the epoch ms it ends at as
-  :ends; paused, the ms it had :left."
+  "Every key an object may have, with the check its value must pass."
   {:id #(and (string? %) (re-matches #"[A-Za-z0-9_-]{1,64}" %))
-   :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy :timer}
+   :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy}
    :shape #{:circle :rect :star :arrow}
    :side #{:top :bottom :left :right}
    :x number? :y number? :w number? :h number? :z number?
    :fill #(or (nil? %) (string? %))
    :text string? :color string? :src string? :from string? :to string? :group string?
-   :locked? boolean?
-   :duration #(and (finite? %) (< 0 % (inc max-duration)))
-   :ends #(and (finite? %) (not (neg? %)))
-   :left #(and (finite? %) (not (neg? %)))})
+   :locked? boolean?})
 
 (defn valid-object?
   "o is a board object: an :id (1–64 of [A-Za-z0-9_-]) and a known :kind, only
@@ -67,6 +61,21 @@
          :op/patch (every? valid-patch? (second ev))
          :op/delete (every? string? (second ev))
          false)))
+
+(def max-duration "The longest the timer can be set to, in ms: a day." (* 24 60 60 1000))
+(def default-timer "A session's timer to begin with: five minutes, not running." {:duration (* 5 60 1000)})
+
+(defn timer?
+  "t is a session's timer: its set :duration (ms, more than 0, at most a
+  day) and, running, the epoch ms it :ends at or, paused, the ms it had
+  :left; not both, nothing else."
+  [t]
+  (let [ms? #(and (finite? %) (not (neg? %)))]
+    (boolean (and (map? t) (every? #{:duration :ends :left} (keys t))
+                  (finite? (:duration t)) (< 0 (:duration t) (inc max-duration))
+                  (not (and (contains? t :ends) (contains? t :left)))
+                  (or (not (contains? t :ends)) (ms? (:ends t)))
+                  (or (not (contains? t :left)) (ms? (:left t)))))))
 
 (def max-name-length 32)
 (def default-name "The name of someone who gave none." "Guest")

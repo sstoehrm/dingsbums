@@ -89,13 +89,23 @@
   (is (not (ops/valid-object? {:id "m" :kind :counter :side :middle})))
   (is (not (ops/valid-object? {:id "m" :kind :counter :side "top"}))))
 
-(deftest timers-are-objects
-  (is (ops/valid-object? {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :duration 300000}))
-  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :ends 1700000000000}) "running")
-  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :left 12345.5}) "paused")
-  (is (ops/valid-object? {:id "t" :kind :timer :duration 300000 :left 0}))
-  (is (ops/valid-object? {:id "t" :kind :timer :duration ops/max-duration}))
-  (doseq [bad [0 -1 ##NaN ##Inf "300000" (inc ops/max-duration)]]
-    (is (not (ops/valid-object? {:id "t" :kind :timer :duration bad})) (pr-str bad)))
-  (doseq [k [:ends :left] bad [-1 ##NaN ##Inf ##-Inf "5"]]
-    (is (not (ops/valid-object? {:id "t" :kind :timer :duration 1000 k bad})) (pr-str k bad))))
+(deftest timers-are-no-objects
+  (is (not (ops/valid-object? {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120})))
+  (is (not (ops/valid-object? {:id "s" :kind :sticky :duration 300000}))))
+
+(deftest the-session-timer
+  (is (ops/timer? ops/default-timer))
+  (is (= {:duration 300000} ops/default-timer) "five minutes")
+  (is (ops/timer? {:duration 300000 :ends 1700000000000}) "running")
+  (is (ops/timer? {:duration 300000 :left 12345.5}) "paused")
+  (is (ops/timer? {:duration 300000 :left 0}))
+  (is (ops/timer? {:duration ops/max-duration}))
+  (doseq [bad [0 -1 ##NaN ##Inf "300000" nil (inc ops/max-duration)]]
+    (is (not (ops/timer? {:duration bad})) (pr-str bad)))
+  (doseq [k [:ends :left] bad [-1 ##NaN ##Inf ##-Inf "5" nil]]
+    (is (not (ops/timer? {:duration 1000 k bad})) (pr-str k bad)))
+  (is (not (ops/timer? {:duration 1000 :ends 5 :left 5})) "running or paused, not both")
+  (is (not (ops/timer? {:duration 1000 :id "t"})) "only its own keys")
+  (is (not (ops/timer? {:ends 5})) "a duration")
+  (is (not (ops/timer? [:duration 1000])))
+  (is (not (ops/timer? nil))))

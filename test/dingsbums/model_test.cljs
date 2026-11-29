@@ -209,12 +209,9 @@
     (is (= "Ø 1.2 · 8.8" (m/readout (assoc box :kind :scale-xy) [dot])) "y counts up from the bottom")
     (is (= "Ø –" (m/readout (assoc box :kind :scale-x) [])) "no dots: no average")))
 
-(def timer {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :z 4 :duration 300000})
+(def timer {:duration 300000})
 
 (deftest timers
-  (testing "a new timer is set to five minutes"
-    (is (= 300000 (:duration (m/make {} :timer {:x 0 :y 0 :w 240 :h 120} nil))))
-    (is (= [240 120] (m/default-size :timer))))
   (testing "start, pause, resume, run out, reset"
     (let [running (m/timer-start timer 1000)
           paused (m/timer-stop running 61000)
@@ -255,25 +252,4 @@
     (is (= 3723000 (m/parse-duration "1:02:03")))
     (is (= 86400000 (m/parse-duration "24:00:00")))
     (doseq [s ["" "0" "0:00" "abc" "5m" "-1" "1:2:3:4" ":30" "1e3" "24:00:01" "Infinity"]]
-      (is (nil? (m/parse-duration s)) s)))
-  (testing "setting the time resets it; locked or unchanged: nothing"
-    (is (= {"t" (assoc timer :duration 60000)} (m/duration-changes {"t" (assoc timer :left 5)} "t" 60000)))
-    (is (= {} (m/duration-changes {"t" timer} "t" 300000)))
-    (is (= {} (m/duration-changes {"t" (assoc timer :locked? true)} "t" 60000)))
-    (is (= {} (m/duration-changes {"a" a} "a" 60000)) "not a timer"))
-  (testing "undo and redo leave a timer running as it is"
-    (let [[db2] (m/commit (assoc-in db [:objects "t"] timer) {"t" (assoc timer :x 99)})
-          db2 (assoc-in db2 [:objects "t" :ends] 5000)
-          [db3 ops] (m/undo db2)]
-      (is (= (assoc timer :ends 5000) (get-in db3 [:objects "t"])))
-      (is (= [[:op/upsert [(assoc timer :ends 5000)]]] ops))
-      (is (= (assoc timer :x 99 :ends 5000) (get-in (first (m/redo db3)) [:objects "t"])))))
-  (testing "but undo or redo of a new time resets it, as setting the time does"
-    (let [db1 (assoc-in db [:objects "t"] timer)
-          [db2] (m/commit db1 {"t" (assoc timer :duration 600000)})
-          db2 (update-in db2 [:objects "t"] m/timer-start 1000)
-          [db3] (m/undo db2)
-          _ (is (= timer (get-in db3 [:objects "t"])))
-          db3 (update-in db3 [:objects "t"] m/timer-start 2000)
-          [db4] (m/redo db3)]
-      (is (= (assoc timer :duration 600000) (get-in db4 [:objects "t"]))))))
+      (is (nil? (m/parse-duration s)) s))))

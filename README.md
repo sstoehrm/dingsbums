@@ -48,11 +48,13 @@ can't think of right now. That's what a whiteboard is full of.
   many dots lie in it, a scale the average position of its dots from 0 to 10
   along x, a two-axis scale along x and y (y counts up). The number sits below
   the box, or above, left or right, picked in the toolbar above it.
-- Timers for timeboxing: place one (M), select it, type the time (5, 4:30 or
-  1:00:00) and press Start. Everyone on the board sees the same countdown and
-  anyone can stop (pause), start again or reset it. A locked timer still
-  runs. Undo leaves a timer running, unless it sets the time back, which
-  resets it.
+- A timer for timeboxing, one per board, in a window at the bottom right above
+  the zoom: type the time (5, 4:30 or 1:00:00, five minutes to begin with) and
+  press Start. Everyone on the board sees the same countdown, and anyone can
+  stop (pause) it, start it again or reset it. When it runs out, every
+  browser on the board plays a short chime (once you have clicked or typed
+  on the page: browsers allow sound only then). It stays out of undo, export
+  and import.
 - Fill and text colours, groups, locking, undo/redo.
 - Layering: bring a selection (or group) to the front, forward, backward or
   to the back from the toolbar above it; Home and End for front and back.
@@ -75,7 +77,7 @@ can't think of right now. That's what a whiteboard is full of.
   to the selection). This browser remembers it.
 - Keys for the tools: V select, T text, F frame, S shapes (again: the next
   shape), N sticky note, L connection, D dot, C counting box, X scale, Y
-  two-axis scale, M timer. Picking the active tool again, by key
+  two-axis scale. Picking the active tool again, by key
   or button, goes back to Select; a hint at the bottom says what to do.
 - Export a board as a `.tar` and import it again, or have Claude Code
   prepare one: see [Boards from Claude Code](#boards-from-claude-code).
@@ -160,8 +162,8 @@ Packing a board needs babashka and the dingsbums jar, which
 [install.sh](#installation) puts in `~/.dingsbums/dingsbums.jar` (any
 `dingsbums.jar` from the [releases](https://github.com/sstoehrm/dingsbums/releases)
 works too; in a checkout the skill uses `src/`). Dots, counting boxes and
-scales need a release newer than v0.3.0, timers one newer than v0.5.0, for
-packing and on the server you import into.
+scales need a release newer than v0.3.0, for packing and on the server you
+import into.
 
 ## Development
 

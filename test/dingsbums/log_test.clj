@@ -33,20 +33,6 @@
          (set (map (fn [[id e]] [id (:what e)]) (log/entries objs {} [:op/delete ["a" "nope"]] "Ada" 1000))))
       "the connections go with it"))
 
-(deftest what-a-timer-did
-  (let [t {:id "t" :kind :timer :x 0 :y 0 :w 240 :h 120 :z 1 :duration 300000}
-        running (assoc t :ends 5000)
-        paused (assoc t :left 1000)
-        on (fn [old new] (whats {"t" old} {} [:op/upsert [new]]))]
-    (is (= [:started] (on t running)))
-    (is (= [:started] (on paused running)) "resumed")
-    (is (= [:started] (on running (assoc t :ends 9000))) "started again after it ran out")
-    (is (= [:stopped] (on running paused)))
-    (is (= [:reset] (on running t)))
-    (is (= [:reset] (on paused t)))
-    (is (= [:timed] (on paused (assoc t :duration 60000))) "a new time resets it, logged as the new time")
-    (is (= [:moved] (on running (assoc running :x 5))))))
-
 (deftest repeats-are-left-out-for-a-minute
   (let [lg (log/add {} (log/entries objs {} [:op/patch [{:id "a" :x 5}]] "Ada" 1000))]
     (testing "a drag sends many patches: one entry"

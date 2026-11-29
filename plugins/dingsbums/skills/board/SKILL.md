@@ -36,7 +36,7 @@ gets the whole object dropped.
 | Key | Value |
 | --- | --- |
 | `:id` | string, 1–64 of `A-Z a-z 0-9 _ -`, unique |
-| `:kind` | `:text :sticky :frame :shape :image :connection :dot :counter :scale-x :scale-xy :timer` |
+| `:kind` | `:text :sticky :frame :shape :image :connection :dot :counter :scale-x :scale-xy` |
 | `:x :y :w :h` | numbers, world pixels; y grows downwards; every kind but `:connection` needs all four to be drawn (the app's own minimum is 20×20) |
 | `:z` | number: stacking within a layer, higher on top |
 | `:text` | string (`:text`, `:sticky`); `\n` breaks lines |
@@ -48,7 +48,6 @@ gets the whole object dropped.
 | `:src` | `"images/<id>.png"` (file in the tar) or a `data:` URL (`:image`) |
 | `:group` | any string; objects sharing it select and move together |
 | `:locked?` | `true`: can't be moved, edited or deleted until unlocked |
-| `:duration` | ms a `:timer` is set to, more than 0 and at most 86400000 (a day); leave out `:ends` and `:left` (running and paused state) |
 
 The kinds, with the size the app gives them:
 
@@ -64,7 +63,6 @@ The kinds, with the size the app gives them:
 | `:counter` | outlined box showing how many dots have their center in it | 300×200 |
 | `:scale-x` | box with a 0–10 axis along the bottom; shows the dots' average x (`Ø 3.7`) | 500×160 |
 | `:scale-xy` | box with 0–10 axes, y counting up; shows the average x and y | 400×400 |
-| `:timer` | countdown showing its `:duration` (default 300000, five minutes); people start it on the board | 240×120 |
 
 Colours the app's menus offer, so a generated board matches what people can
 pick: `#fff176` yellow, `#ffb74d` orange, `#e57373` red, `#81c784` green,
@@ -156,9 +154,8 @@ rather than by hand.
    No jar: download one to scratch, `curl -fsSLo <scratch>/dingsbums.jar
    https://github.com/sstoehrm/dingsbums/releases/latest/download/dingsbums.jar`.
    Releases up to v0.3.0 don't know `:dot`, `:counter`, `:scale-x` and
-   `:scale-xy`, and releases up to v0.5.0 don't know `:timer`: pack then
-   reports them dropped, and so would a server that old. Say so rather than
-   pack without them.
+   `:scale-xy`: pack then reports them dropped, and so would a server that
+   old. Say so rather than pack without them.
 
    It writes the tar (default `<folder>/board.tar`), then reads it back
    through the server's import and lists every object it would drop, every
