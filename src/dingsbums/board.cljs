@@ -184,11 +184,16 @@
     (readout! ctx dots o theme)
     (.restore ctx)))
 
+(def thumb-path
+  "A thumbs up, as SVG path data in a 24 box: the cuff, then the hand. The
+  toolbar's Like icon and the sticky's badge draw it; flipped, it is Dislike."
+  "M3 11h4v9H3z M7 11l4-7c1.6 0 2.6 1.2 2.1 3L12.4 10H18a2 2 0 0 1 2 2.3l-1.2 6A2 2 0 0 1 16.8 20H7")
+
 (defn- votes!
-  "A sticky's ▲ and ▼ buttons with their counts, in its ink on a tint of it."
+  "A sticky's likes and dislikes, a thumb and a count each, in its ink on a tint
+  of it; only those it has."
   [^js ctx o ink]
-  (doseq [[dir {:keys [x y w h]}] (geom/vote-buttons o)
-          :let [t (* 0.36 h) cx (+ x (* 0.45 h)) cy (+ y (/ h 2))]]
+  (doseq [[dir {:keys [x y w h]}] (geom/vote-badges o)]
     (.save ctx)
     (set! (.-fillStyle ctx) ink)
     (set! (.-globalAlpha ctx) 0.1)
@@ -196,16 +201,21 @@
     (.roundRect ctx x y w h (* 0.25 h))
     (.fill ctx)
     (set! (.-globalAlpha ctx) 0.85)
-    (.beginPath ctx)
-    (if (= :up dir)
-      (do (.moveTo ctx (- cx (/ t 2)) (+ cy (* 0.4 t))) (.lineTo ctx (+ cx (/ t 2)) (+ cy (* 0.4 t))) (.lineTo ctx cx (- cy (* 0.5 t))))
-      (do (.moveTo ctx (- cx (/ t 2)) (- cy (* 0.4 t))) (.lineTo ctx (+ cx (/ t 2)) (- cy (* 0.4 t))) (.lineTo ctx cx (+ cy (* 0.5 t)))))
-    (.closePath ctx)
-    (.fill ctx)
+    (.save ctx)
+    ;; the 24 box at 0.7 h, in from the left; dislike is like, upside down
+    (let [k (/ (* 0.7 h) 24)]
+      (.translate ctx (+ x (* 0.2 h)) (+ y (* 0.15 h) (if (= :down dir) (* 0.7 h) 0)))
+      (.scale ctx k (if (= :down dir) (- k) k))
+      (set! (.-strokeStyle ctx) ink)
+      (set! (.-lineWidth ctx) 2)
+      (set! (.-lineJoin ctx) "round")
+      (set! (.-lineCap ctx) "round")
+      (.stroke ctx (js/Path2D. thumb-path)))
+    (.restore ctx)
     (set! (.-font ctx) (str (* 0.62 h) font))
     (set! (.-textAlign ctx) "left")
     (set! (.-textBaseline ctx) "middle")
-    (.fillText ctx (str (get o dir 0)) (+ x (* 0.85 h)) cy (- w (* 0.95 h)))
+    (.fillText ctx (str (get o dir)) (+ x (* 1.0 h)) (+ y (/ h 2)) (- w (* 1.1 h)))
     (.restore ctx)))
 
 (defn- hairline-if-blends!

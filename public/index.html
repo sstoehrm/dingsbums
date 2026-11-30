@@ -115,6 +115,10 @@
     color: var(--text-muted); pointer-events: none; }
   .toolbar button.active, .zoom-bar button.active { border-color: var(--accent); background: var(--panel); box-shadow: inset 0 0 0 1px var(--accent); }
   .zoom-bar { right: 12px; bottom: 12px; }
+  /* the timer runs while its window is hidden: a dot in the accent on its button */
+  .zoom-bar button { position: relative; }
+  .zoom-bar button.running::after { content: ""; position: absolute; top: 6px; right: 6px; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent); }
   /* the board's timer above the zoom bar: running strong, paused or idle muted, run out in the accent */
   .timer-window { right: 12px; bottom: 68px; flex-direction: column; align-items: stretch; }
   .timer-window.finished { border-color: var(--accent); }

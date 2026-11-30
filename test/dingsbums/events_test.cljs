@@ -806,31 +806,46 @@
     (testing "my own start coming back keeps the time"
       (is (= 1000 (get-in (ev/timer-received db running) [:db :now]))))))
 
-(deftest sticky-voting
-  (let [db (assoc with-objs :online? true)
-        {:keys [up down]} (geom/vote-buttons sticky)
-        click (fn [db r] (ev/pointer-down db (apply pe (geom/center r))))]
-    (testing "a click on ▲ or ▼ counts a vote for everyone; it neither selects nor drags"
-      (let [fx (click db up)]
+(deftest sticky-reactions
+  (let [db (assoc with-objs :online? true :selection #{"a"})]
+    (testing "Like or Dislike in the toolbar counts one for everyone on each selected sticky"
+      (let [fx (ev/selection-vote db :up)]
         (is (= 1 (get-in fx [:db :objects "a" :up])))
         (is (= [[:op/vote ["a" :up]]] (:tube/send fx)))
-        (is (= #{} (get-in fx [:db :selection])))
-        (is (nil? (get-in fx [:db :drag])))
+        (is (= #{"a"} (get-in fx [:db :selection])) "it stays selected")
         (is (= [] (get-in fx [:db :history :undo])) "not undone: a vote is a vote")
-        (is (= 1 (get-in (click (:db fx) down) [:db :objects "a" :down])))
-        (is (= 2 (get-in (click (:db fx) up) [:db :objects "a" :up])) "as often as you like")))
-    (testing "on a locked note too: locked in place for the vote"
-      (is (= 1 (get-in (click (assoc-in db [:objects "a" :locked?] true) up) [:db :objects "a" :up]))))
-    (testing "with another tool, or beside the buttons, a click does what it did"
-      (is (nil? (get-in (click (assoc db :tool :connection) up) [:db :objects "a" :up])))
-      (is (= #{"a"} (get-in (ev/pointer-down db (pe 50 20)) [:db :selection]))))
-    (testing "a double click on them votes twice and does not edit"
-      (is (nil? (ev/dblclick db (apply pe (geom/center up))))))
+        (is (= 1 (get-in (ev/selection-vote (:db fx) :down) [:db :objects "a" :down])))
+        (is (= 2 (get-in (ev/selection-vote (:db fx) :up) [:db :objects "a" :up])) "as often as you like")))
+    (testing "several stickies at once"
+      (let [two (-> db (assoc-in [:objects "c"] (assoc sticky :id "c" :x 300)) (assoc :selection #{"a" "c"}))
+            fx (ev/selection-vote two :down)]
+        (is (= [1 1] (map #(get-in fx [:db :objects % :down]) ["a" "c"])))
+        (is (= #{[:op/vote ["a" :down]] [:op/vote ["c" :down]]} (set (:tube/send fx))))))
+    (testing "on a locked note too"
+      (is (= 1 (get-in (ev/selection-vote (assoc-in db [:objects "a" :locked?] true) :up) [:db :objects "a" :up]))))
+    (testing "only stickies take them"
+      (is (nil? (ev/selection-vote (assoc db :selection #{"b"}) :up)))
+      (is (nil? (ev/selection-vote (assoc db :selection #{"a" "b"}) :up)) "the toolbar offers them for stickies only")
+      (is (nil? (ev/selection-vote (assoc db :selection #{}) :up))))
+    (testing "a click on the note, where the buttons were, selects it"
+      (is (= #{"a"} (get-in (ev/pointer-down (assoc db :selection #{}) (pe 90 90)) [:db :selection]))))
     (testing "the others' votes"
       (is (= 1 (get-in (ev/remote-vote db ["a" :down]) [:db :objects "a" :down]))))
     (testing "copies start without votes"
       (is (not-any? :up (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1)])))))
-    (is (= "voted up" (ev/log-label :voted-up)))))
+    (is (= ["liked" "disliked"] (map ev/log-label [:voted-up :voted-down])))))
+
+(deftest showing-the-timer
+  (is (false? (:timer? ev/initial-db)) "hidden unless shown")
+  (let [fx (ev/timer-toggle board)]
+    (is (true? (get-in fx [:db :timer?])))
+    (is (true? (:timer/store fx)) "remembered in this browser")
+    (is (nil? (:tube/send fx)) "only here: nothing goes to the others")
+    (is (= (:timer board) (get-in fx [:db :timer])) "the timer itself is untouched")
+    (is (false? (get-in (ev/timer-toggle (:db fx)) [:db :timer?])) "and hidden again"))
+  (is (nil? (ev/timer-toggle ev/initial-db)) "not on the landing page")
+  (is (true? (get-in (ev/route-changed (assoc board :timer? true) "") [:db :timer?])) "survives leaving a session")
+  (is (= ev/timer-storage-key "dingsbums-timer")))
 
 ;; hidden votes
 

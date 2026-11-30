@@ -95,26 +95,41 @@
   [objects]
   (sort-by (juxt layer #(:z % 0)) (vals objects)))
 
-(defn- vote-size "The height of a sticky's vote buttons." [{:keys [w h]}] (* 0.13 (min w h)))
+(defn- vote-size "The height of a sticky's reaction badges." [{:keys [w h]}] (* 0.13 (min w h)))
 (defn- vote-gap [o] (* 0.4 (vote-size o)))
 
-(defn vote-buttons
-  "{:up rect :down rect}: a sticky's ▲ and ▼ buttons, side by side in its
-  bottom right corner, in proportion to it."
-  [{:keys [x y w h] :as o}]
-  (let [s (vote-size o) gap (vote-gap o) bw (* 2.6 s)
-        by (- (+ y h) gap s)
-        dx (- (+ x w) gap bw)]
-    {:up {:x (- dx gap bw) :y by :w bw :h s} :down {:x dx :y by :w bw :h s}}))
+(defn- badge-width
+  "A badge's width for count n at height s: the thumb, then the digits (0.62 s
+  monospace, about 0.6 of that across each)."
+  [s n]
+  (* s (+ 1.25 (* 0.62 0.6 (count (str n))))))
 
-(defn vote-at "The vote button of sticky o at p, :up or :down, or nil." [o p]
-  (some (fn [[k r]] (when (inside? r p) k)) (vote-buttons o)))
+(defn vote-badges
+  "{dir rect}: a sticky's likes (:up) and dislikes (:down) badges, side by side
+  in its bottom right corner in proportion to it, only for those it has. Kept
+  inside a narrow note by shrinking them."
+  [{:keys [x y w h] :as o}]
+  (let [dirs (filter #(pos? (get o % 0)) [:up :down])]
+    (if (empty? dirs)
+      {}
+      (let [s0 (vote-size o)
+            room (- w (* 0.4 s0 (inc (count dirs))))
+            need (reduce + (map #(badge-width s0 (get o %)) dirs))
+            s (if (> need room) (* s0 (/ room need)) s0)
+            gap (* 0.4 s0)
+            by (- (+ y h) gap s)]
+        (loop [[d & more] (reverse dirs) right (- (+ x w) gap) acc {}]
+          (if-not d
+            acc
+            (let [bw (badge-width s (get o d))]
+              (recur more (- right bw gap) (assoc acc d {:x (- right bw) :y by :w bw :h s})))))))))
 
 (defn text-rect
-  "The part of o its text goes in: a sticky's ends above its vote buttons."
+  "The part of o its text goes in: a sticky with likes or dislikes ends above
+  their badges."
   [{:keys [kind] :as o}]
   (cond-> (select-keys o [:x :y :w :h])
-    (= :sticky kind) (update :h - (vote-size o) (vote-gap o))))
+    (and (= :sticky kind) (seq (vote-badges o))) (update :h - (vote-size o) (vote-gap o))))
 
 ;; shapes
 

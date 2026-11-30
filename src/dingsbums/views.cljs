@@ -31,6 +31,9 @@
    :hand (icon [:path {:d "M8 13V6a1.5 1.5 0 0 1 3 0v5"}] [:path {:d "M11 11V4.5a1.5 1.5 0 0 1 3 0V11"}]
                [:path {:d "M14 11V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1.2-5.5-3.5L3.8 13a1.5 1.5 0 0 1 2.4-1.8L8 13"}])
    :mine (icon [:circle {:cx 12 :cy 8 :r 3.5}] [:path {:d "M5 20a7 7 0 0 1 14 0"}])
+   :timer (icon [:circle {:cx 12 :cy 13 :r 8}] [:path {:d "M12 9v4l2.5 2.5"}] [:path {:d "M9.5 2.5h5"}])
+   :like (icon [:path {:d board/thumb-path}])
+   :dislike (icon [:g {:transform "matrix(1 0 0 -1 0 24)"} [:path {:d board/thumb-path}]])
    :grip (into (icon) (for [x [9 15] y [6 12 18]] [:circle {:cx x :cy y :r 1.5 :fill "currentColor" :stroke "none"}]))
    :minus (icon [:path {:d "M6 12h12"}])
    :plus (icon [:path {:d "M6 12h12"}] [:path {:d "M12 6v12"}])
@@ -216,8 +219,14 @@
                     hint (events/tool-hint tool shape)]
   [:div.hint {:hidden (or (nil? hint) (some? drag))} hint])
 
-(defc zoom-bar [] [zoom [:camera :zoom] hand? [:hand?] mine? [:mine?]]
+(defc zoom-bar [] [zoom [:camera :zoom] hand? [:hand?] mine? [:mine?] timer? [:timer?] timer [:timer] now [:now]
+                    running? (= :running (model/timer-state timer now))]
   [:div.zoom-bar
+   ;; a run you can't see shows on the button
+   [:button {:class (cond timer? "active" running? "running") :on-click [:timer/toggle]
+             :title "Timer: show or hide the board's timer here (it runs on and chimes either way)"
+             :aria-label "Timer" :aria-pressed (boolean timer?)}
+    (icons :timer)]
    [:button {:class (when mine? "active") :on-click [:mine/toggle]
              :title "Mark what I placed: a mark on my dots and sticky notes, only on my screen"
              :aria-label "Mark what I placed"}
@@ -239,10 +248,10 @@
       nil)))
 
 ;; the board's one timer, the same for everyone, above the zoom bar
-(defc timer-window [] [timer [:timer] now [:now] draft [:timer-draft]
+(defc timer-window [] [timer [:timer] now [:now] draft [:timer-draft] shown? [:timer?]
                        state (model/timer-state timer now)
                        left (model/timer-left timer now)]
-  [:div.timer-window {:class (name state) :role "group" :aria-label "Timer"}
+  [:div.timer-window {:hidden (not shown?) :class (name state) :role "group" :aria-label "Timer"}
    [:div.clock {:role "timer"} (model/clock-text left)]
    [:div.bar [:span {:style {:width (str (* 100 (/ left (:duration timer))) "%")}}]]
    [:div.row
@@ -305,6 +314,7 @@
                             boxes-locked? (every? :locked? boxes)
                             ;; Hide while any unlocked box among them shows its votes
                             hide? (boolean (some #(not (or (:locked? %) (:hidden? %))) boxes))
+                            stickies? (boolean (and (seq os) (every? #(= :sticky (:kind %)) os)))
                             texts? (boolean (and (seq os) (every? #(model/text-kinds (:kind %)) os)))
                             text-colors (set (map :color os))
                             locked? (boolean (and (seq os) (every? :locked? os)))
@@ -351,6 +361,12 @@
              :title (if hide? "Hide the votes: each person sees only their own dots in it until revealed"
                         "Reveal the votes: everyone sees all dots and the result")}
     (if hide? "Hide" "Reveal")]
+   [:button {:hidden (not stickies?) :title "Like: one more for each selected sticky note, as often as you like"
+             :aria-label "Like" :on-click [:selection/vote :up]}
+    (icons :like)]
+   [:button {:hidden (not stickies?) :title "Dislike: one more for each selected sticky note, as often as you like"
+             :aria-label "Dislike" :on-click [:selection/vote :down]}
+    (icons :dislike)]
    [:span.menu {:hidden locked?}
     [:button {:title "Order" :class (when (= menu :layer) "active") :on-click [:selection/menu :layer]} "Order"]
     (when (= menu :layer)

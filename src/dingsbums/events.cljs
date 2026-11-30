@@ -18,7 +18,7 @@
   {:route :landing :session nil :join-input "" :error nil :message nil :online? false
    :objects {} :history {:undo [] :redo []} :selection #{} :tool :select :shape-kind :rect
    :camera {:x 0 :y 0 :zoom 1} :drag nil :editing nil :space? false :img-tick 0
-   :viewport [1024 768] :theme nil :os-dark? false :hand? false :mine? true :loading? false :sel-menu nil
+   :viewport [1024 768] :theme nil :os-dark? false :hand? false :mine? true :timer? false :loading? false :sel-menu nil
    :name nil :naming nil :you nil :peers {} :cursor-sent ##-Inf :cursor-pending nil
    :log {} :timer ops/default-timer :timer-draft nil :timer-chimed nil :now 0 :voter nil})
 
@@ -46,6 +46,7 @@
 (def name-storage-key "dingsbums-name")
 (def voter-storage-key "dingsbums-voter")
 (def mine-storage-key "dingsbums-mine")
+(def timer-storage-key "dingsbums-timer")
 
 (reg-fx :name/store (fn [n] (try (js/localStorage.setItem name-storage-key n) (catch :default _ nil))))
 (reg-fx :voter/store (fn [v] (try (js/localStorage.setItem voter-storage-key v) (catch :default _ nil))))
@@ -55,6 +56,14 @@
           (try (if on?
                  (js/localStorage.setItem hand-storage-key "1")
                  (js/localStorage.removeItem hand-storage-key))
+               (catch :default _ nil))))
+
+;; hidden is the default: only shown is kept
+(reg-fx :timer/store
+        (fn [on?]
+          (try (if on?
+                 (js/localStorage.setItem timer-storage-key "1")
+                 (js/localStorage.removeItem timer-storage-key))
                (catch :default _ nil))))
 
 ;; on is the default: only off is kept
@@ -220,7 +229,7 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted" :voted-up "voted up" :voted-down "voted down"
+   :changed "changed" :deleted "deleted" :voted-up "liked" :voted-down "disliked"
    :hid "hid the votes" :revealed "revealed the votes"})
 
 (defn log-label [what] (log-labels what (name what)))
@@ -362,6 +371,13 @@
   (when (= :board (:route db))
     (let [on? (not (:mine? db))] {:db (assoc db :mine? on?) :mine/store on?})))
 
+(defn timer-toggle
+  "Shows the board's timer window here, or hides it; the timer runs on and still
+  chimes. Only here, no undo."
+  [db]
+  (when (= :board (:route db))
+    (let [on? (not (:timer? db))] {:db (assoc db :timer? on?) :timer/store on?})))
+
 (defn camera-pan [db dx dy] {:db (update db :camera geom/pan (- dx) (- dy))})
 (defn camera-zoom [db factor sx sy] {:db (update db :camera geom/zoom-at factor [sx sy])})
 
@@ -436,25 +452,12 @@
             (assoc db :selection (if shift? sel #{})
                       :drag {:type :band :start p :current p :shift? shift?})))))))
 
-(defn- vote-target
-  "[id dir] of the sticky vote button at p, when a click there votes: with
-  the Select tool, unless it is on a resize handle."
-  [db p]
-  (let [hit (hit-at db p)]
-    (when (and (= :select (:tool db)) (= :sticky (:kind hit)) (not (resize-target db p)))
-      (when-let [dir (geom/vote-at hit p)] [(:id hit) dir]))))
-
 (defn pointer-down
-  "A press: on a sticky's ▲ or ▼ a vote for everyone, as many as you click,
-  and nothing to undo; else it selects, drags or creates."
+  "A press: selects, drags or creates."
   [db {:keys [button] :as e}]
   (when (<= button 1)
-    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))
-          p (world db e)
-          v (when (and (= button 0) (not (:space? db))) (vote-target db p))]
-      (if v
-        (with-ops (update db :objects ops/vote v) (conj ops [:op/vote v]))
-        (with-ops (press db e p) ops)))))
+    (let [[db ops] (finish-edit (assoc db :message nil :sel-menu nil))]
+      (with-ops (press db e (world db e)) ops))))
 
 (defn grip-down
   "A press on the selection toolbar's grip: moves the selection like a drag on it,
@@ -552,7 +555,7 @@
 
 (defn dblclick [db e]
   (let [p (world db e) hit (hit-at db p)]
-    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)) (not (vote-target db p)))
+    (when (and (= :select (:tool db)) hit (model/text-kinds (:kind hit)) (not (:locked? hit)))
       {:db (assoc db :selection #{(:id hit)} :editing {:id (:id hit) :draft (:text hit "")})})))
 
 ;; text editing
@@ -591,6 +594,16 @@
   "Hides the votes in the selected boxes (hidden? true), or reveals them."
   [db hidden?]
   (change-selection db model/hide-changes hidden?))
+
+(defn selection-vote
+  "Likes (:up) or dislikes (:down) the selected stickies, one each, for everyone,
+  as often as you like; locked ones too. Nothing to undo. Only when everything
+  selected is a sticky, as the toolbar offers it then."
+  [db dir]
+  (let [os (keep #(get (:objects db) %) (:selection db))]
+    (when (and (seq os) (every? #(= :sticky (:kind %)) os))
+      (let [vs (map (fn [o] [(:id o) dir]) os)]
+        (with-ops (reduce #(update %1 :objects ops/vote %2) db vs) (mapv #(vector :op/vote %) vs))))))
 
 (defn open-menu
   "The selection toolbar's open menu (:fill or :layer), or nil. It belongs to the
@@ -948,6 +961,7 @@
                 :tool/shapes shapes-key
                 :hand/toggle hand-toggle
                 :mine/toggle mine-toggle
+                :timer/toggle timer-toggle
                 :wheel wheel
                 :viewport set-viewport
                 :space set-space
@@ -971,6 +985,7 @@
                 :selection/layer selection-layer
                 :selection/side selection-side
                 :selection/hide selection-hide
+                :selection/vote selection-vote
                 :selection/menu menu-toggle
                 :selection/delete selection-delete
                 :selection/nudge selection-nudge
