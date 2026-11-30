@@ -176,8 +176,8 @@ Packing a board needs babashka and the dingsbums jar, which
 [install.sh](#installation) puts in `~/.dingsbums/dingsbums.jar` (any
 `dingsbums.jar` from the [releases](https://github.com/sstoehrm/dingsbums/releases)
 works too; in a checkout the skill uses `src/`). Dots, counting boxes and
-scales need a release newer than v0.3.0, for packing and on the server you
-import into.
+scales need a release newer than v0.3.0, and sticky votes, owners and
+hidden votes v0.6.0 or newer, for packing and on the server you import into.
 
 ## Development
 
