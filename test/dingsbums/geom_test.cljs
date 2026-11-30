@@ -172,25 +172,30 @@
     (is (nil? (g/hit os [11 141] 3)) "a dot is round: its bbox corner misses it")
     (is (= "m" (:id (g/hit os [1 141] 3))) "the box is hit near its edge")))
 
-(deftest sticky-vote-buttons
-  (let [s {:id "s" :kind :sticky :x 0 :y 0 :w 200 :h 200}
-        {:keys [up down]} (g/vote-buttons s)]
-    (testing "in the bottom right corner, up left of down, inside the note"
-      (is (< (+ (:x up) (:w up)) (:x down)))
-      (is (= (:y up) (:y down)))
-      (is (g/contains-rect? s up))
-      (is (g/contains-rect? s down)))
-    (is (= :up (g/vote-at s (g/center up))))
-    (is (= :down (g/vote-at s (g/center down))))
-    (is (nil? (g/vote-at s [100 50])))
+(deftest sticky-reaction-badges
+  (let [s {:id "s" :kind :sticky :x 0 :y 0 :w 200 :h 200}]
+    (testing "none until someone likes or dislikes it: the text has the whole note"
+      (is (= {} (g/vote-badges s)))
+      (is (= {} (g/vote-badges (assoc s :up 0 :down 0))))
+      (is (= {:x 0 :y 0 :w 200 :h 200} (g/text-rect s))))
+    (testing "a badge per reaction it has, in the bottom right corner, likes left of dislikes"
+      (is (= [:up] (keys (g/vote-badges (assoc s :up 2)))))
+      (is (= [:down] (keys (g/vote-badges (assoc s :down 1)))))
+      (let [v (assoc s :up 2 :down 1)
+            {:keys [up down]} (g/vote-badges v)]
+        (is (< (+ (:x up) (:w up)) (:x down)))
+        (is (= (:y up) (:y down)))
+        (is (g/contains-rect? v up))
+        (is (g/contains-rect? v down))
+        (testing "the text keeps clear of them"
+          (is (<= (+ (:y (g/text-rect v)) (:h (g/text-rect v))) (:y up))))))
     (testing "they scale with the note and fit a narrow one"
-      (let [n (assoc s :w 40 :h 300)
-            nu (get (g/vote-buttons n) :up)]
-        (is (g/contains-rect? n nu))
-        (is (< (get nu :h) (get up :h)))))
-    (testing "a sticky's text keeps clear of them"
-      (is (<= (+ (:y (g/text-rect s)) (:h (g/text-rect s))) (:y up)))
-      (is (= {:x 0 :y 0 :w 200 :h 50} (g/text-rect {:kind :text :x 0 :y 0 :w 200 :h 50}))))))
+      (let [n (assoc s :w 40 :h 300 :up 12 :down 3)
+            {:keys [up down]} (g/vote-badges n)]
+        (is (g/contains-rect? n up))
+        (is (g/contains-rect? n down))
+        (is (< (:h up) (:h (:up (g/vote-badges (assoc s :up 12))))))))
+    (is (= {:x 0 :y 0 :w 200 :h 50} (g/text-rect {:kind :text :x 0 :y 0 :w 200 :h 50 :up 3})) "only stickies have them")))
 
 (deftest hidden-boxes-hide-the-others-dots
   (let [box {:id "m" :kind :counter :x 0 :y 0 :w 100 :h 100 :z 1 :hidden? true}

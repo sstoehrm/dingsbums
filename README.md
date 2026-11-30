@@ -48,17 +48,19 @@ can't think of right now. That's what a whiteboard is full of.
   many dots lie in it, a scale the average position of its dots from 0 to 10
   along x, a two-axis scale along x and y (y counts up). The number sits below
   the box, or above, left or right, picked in the toolbar above it.
-- Up and down votes on sticky notes: click ▲ or ▼ in a note's corner, as
-  often as you like; everyone sees the counts. Votes aren't undone, and a
-  locked note still takes them.
-- A timer for timeboxing, one per board, in a window at the bottom right above
-  the zoom: type the time (5, 4:30 or 1:00:00, five minutes to begin with) and
+- Likes and dislikes on sticky notes: select notes and press the thumbs up or
+  down in the toolbar above them, as often as you like. A note shows its
+  counts in its corner once it has any, for everyone. Votes aren't undone,
+  and a locked note still takes them.
+- A timer for timeboxing, one per board. The stopwatch at the bottom right
+  shows or hides its window (hidden to begin with; this browser remembers
+  it), and a dot on the stopwatch says it is running while hidden. Type the
+  time (5, 4:30 or 1:00:00, five minutes to begin with) and
   press Start. Everyone on the board sees the same countdown, and anyone can
   stop (pause) it, start it again or reset it. When it runs out, every
   browser on the board plays a short chime (once you have clicked or typed
   on the page: browsers allow sound only then). It stays out of undo, export
   and import.
-
 - Hidden votes: Hide in the toolbar above a box, and until Reveal each person
   sees only their own dots in it, and the box just says "hidden". This only
   hides in the app: every browser still receives every dot.
@@ -220,7 +222,7 @@ others on the board while you are connected, and are dropped when you leave,
 except your name in the history. The board keeps, per element, who changed it and when (the name and the
 time of each change); that history lasts as long as the board and goes into an
 export, so whoever gets an exported file sees those names and times too.
-Your browser keeps your name, theme, hand-mode and mark choices in its local
+Your browser keeps your name, theme, hand-mode, mark and timer choices in its local
 storage, and a random voter id that tells your dots and sticky notes from
 others' (it goes with each one you place, and into an export); nothing else
 is stored. Whoever runs the server, and any reverse proxy in front of it, can log
