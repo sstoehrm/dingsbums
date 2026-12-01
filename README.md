@@ -47,7 +47,8 @@ can't think of right now. That's what a whiteboard is full of.
 - Dots and boxes that measure them, for dot voting: a counting box shows how
   many dots lie in it, a scale the average position of its dots from 0 to 10
   along x, a two-axis scale along x and y (y counts up). The number sits below
-  the box, or above, left or right, picked in the toolbar above it.
+  the box, or above, left or right, picked in the toolbar above it. A box is
+  transparent until you pick a fill for it in the toolbar.
 - Likes and dislikes on sticky notes: select notes and press the thumbs up or
   down in the toolbar above them, as often as you like. A note shows its
   counts in its corner once it has any, for everyone. Votes aren't undone,
@@ -86,7 +87,7 @@ can't think of right now. That's what a whiteboard is full of.
 - Hand mode (the hand beside the zoom, or H) for a mouse: drag the empty canvas to
   pan, the wheel zooms, Shift- or Ctrl-drag draws a selection box (Shift adds
   to the selection). This browser remembers it.
-- Frames, boxes and shapes without a fill are grabbed by their outline;
+- Frames, boxes (filled or not) and shapes without a fill are grabbed by their outline;
   inside one you pan (hand mode) or draw a selection box.
 - Mark what I placed (the person beside the hand, on by default): my dots get a
   pip in the middle and my sticky notes a small person in the corner, only on

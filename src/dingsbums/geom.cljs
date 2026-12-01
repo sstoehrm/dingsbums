@@ -198,17 +198,18 @@
   [objects p tol]
   (->> (draw-order objects) reverse (filter #(hit? objects % p tol)) first))
 
-(defn- filled? [o] (or (= :sticky (:kind o)) (and (= :shape (:kind o)) (:fill o))))
+(defn- filled? [o] (or (= :sticky (:kind o)) (and (or (= :shape (:kind o)) (box-kinds (:kind o))) (:fill o))))
 
 (defn backdrop
-  "The topmost sticky or filled shape drawn below o at its center, or nil:
-  what o's text is read against. Images count as see-through."
+  "The topmost sticky, filled shape or filled measuring box drawn below o at
+  its center, or nil: what o's text is read against. Images count as
+  see-through. A box is grabbed by its outline, but its fill is all of it."
   [objects o]
   (let [p (center o)]
     (->> (draw-order objects)
          (take-while #(not= (:id o) (:id %)))
          reverse
-         (filter #(and (filled? %) (hit? objects % p 0)))
+         (filter #(and (filled? %) (if (box-kinds (:kind %)) (inside? % p) (hit? objects % p 0))))
          first)))
 
 (defn ids-in-rect

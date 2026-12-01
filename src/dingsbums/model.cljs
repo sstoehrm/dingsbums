@@ -121,12 +121,14 @@
                            [(:id o) (if color (assoc o :color color) (dissoc o :color))])))
         (unlocked objects ids)))
 
-(def fill-kinds #{:shape :sticky :dot})
+(def unfilled-kinds "Kinds that may have no fill, and have none to begin with." (conj geom/box-kinds :shape))
+(def fill-kinds (into #{:sticky :dot} unfilled-kinds))
 
 (defn fill-changes
-  "Sets the fill of unlocked shapes, stickies and dots; nil (no fill) only for shapes."
+  "Sets the fill of unlocked shapes, stickies, dots and measuring boxes; nil
+  (no fill) only for shapes and boxes."
   [objects ids color]
-  (into {} (keep (fn [o] (when (and (fill-kinds (:kind o)) (or color (= :shape (:kind o))))
+  (into {} (keep (fn [o] (when (and (fill-kinds (:kind o)) (or color (unfilled-kinds (:kind o))))
                            [(:id o) (assoc o :fill color)])))
         (unlocked objects ids)))
 

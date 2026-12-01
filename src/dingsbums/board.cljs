@@ -101,12 +101,13 @@
 
 (defn- ticks!
   "0 to scale-max along the bottom edge, and the left one for two axes; labels
-  every 5, inside the box."
-  [^js ctx {:keys [x y w h kind]} theme]
+  every 5, inside the box: in the ink for its fill, if it has one."
+  [^js ctx {:keys [x y w h kind fill]} theme]
   (let [n model/scale-max
-        end (fn [i first last mid] (cond (zero? i) first (= n i) last :else mid))]
-    (set! (.-strokeStyle ctx) (:text-muted theme))
-    (set! (.-fillStyle ctx) (:text-muted theme))
+        end (fn [i first last mid] (cond (zero? i) first (= n i) last :else mid))
+        color (if fill (model/ink fill) (:text-muted theme))]
+    (set! (.-strokeStyle ctx) color)
+    (set! (.-fillStyle ctx) color)
     (set! (.-lineWidth ctx) 1)
     (set! (.-font ctx) (str tick-size font))
     (doseq [i (range (inc n))
@@ -133,11 +134,13 @@
 
 (defn- average!
   "The average position of a scale's dots: a line across a one-axis scale, a
-  crosshair on a two-axis one."
-  [^js ctx dots {:keys [x y w h kind] :as o} theme]
+  crosshair on a two-axis one. In the accent, or on a fill (which may be the
+  accent's colour) in its ink."
+  [^js ctx dots {:keys [x y w h kind fill] :as o} theme]
   (when-let [[ax ay] (geom/average o dots)]
-    (let [px (+ x (* ax w)) py (- (+ y h) (* ay h))]
-      (set! (.-strokeStyle ctx) (:accent theme))
+    (let [px (+ x (* ax w)) py (- (+ y h) (* ay h))
+          color (if fill (model/ink fill) (:accent theme))]
+      (set! (.-strokeStyle ctx) color)
       (set! (.-lineWidth ctx) 2)
       (.beginPath ctx)
       (if (= :scale-x kind)
@@ -149,7 +152,7 @@
             (.setLineDash ctx #js [])
             (.beginPath ctx)
             (.arc ctx px py 6 0 (* 2 js/Math.PI))
-            (set! (.-fillStyle ctx) (:accent theme))
+            (set! (.-fillStyle ctx) color)
             (.fill ctx))))))
 
 (defn- readout!
@@ -168,14 +171,15 @@
     (.fillText ctx (model/readout o dots) tx ty)))
 
 (defn- box!
-  "A measuring box; a hidden one dashed, without its average."
-  [^js ctx objects {:keys [x y w h kind hidden?] :as o} theme]
+  "A measuring box, filled if it has a :fill; a hidden one dashed, without its average."
+  [^js ctx objects {:keys [x y w h kind hidden? fill] :as o} theme]
   (let [dots (geom/dots-in objects o)]
     (.save ctx)
     (set! (.-strokeStyle ctx) (:sub theme))
     (when hidden? (.setLineDash ctx #js [8 6]))
     (.beginPath ctx)
     (.roundRect ctx x y w h frame-radius)
+    (when fill (set! (.-fillStyle ctx) fill) (.fill ctx))
     (.stroke ctx)
     (.setLineDash ctx #js [])
     (when (not= :counter kind)

@@ -307,7 +307,7 @@
                             cx (if pos (first pos) 0)
                             top (if pos (max 8 (- (second pos) 56)) 0)
                             colors (cond
-                                     (and (seq os) (every? #(= :shape (:kind %)) os)) model/swatches
+                                     (and (seq os) (every? #(model/unfilled-kinds (:kind %)) os)) model/swatches
                                      (and (seq os) (every? #(model/fill-kinds (:kind %)) os)) (rest model/swatches))
                             fills (set (map :fill os))
                             box-sides (set (map #(:side % :bottom) boxes))
