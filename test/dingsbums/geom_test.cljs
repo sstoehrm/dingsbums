@@ -53,6 +53,8 @@
     (is (= "s" (:id (g/hit {"r" (assoc rect :z 2) "s" {:id "s" :kind :sticky :x 50 :y 25 :w 100 :h 50 :z 1}}
                            [100 50] 3)))
         "a press inside an unfilled shape reaches what is below"))
+  (is (nil? (hit-id {:id "b" :kind :counter :x 0 :y 0 :w 200 :h 100 :z 1 :fill "#000000"} [100 50]))
+      "a filled box is still grabbed by its outline")
   (testing "an unfilled circle: near its outline"
     (let [o {:id "c" :kind :shape :shape :circle :x 0 :y 0 :w 400 :h 60 :z 1}
           ;; the outline point at 60° from the center, and its outward normal
@@ -98,7 +100,10 @@
     (is (= "c" (:id (g/backdrop (os sticky circle (assoc text :x 80 :y 80)) (assoc text :x 80 :y 80)))))
     (is (nil? (g/backdrop (os (assoc sticky :z 9) text) text)) "drawn above the text")
     (is (nil? (g/backdrop (os sticky (assoc text :x 500)) (assoc text :x 500))) "off the sticky")
-    (is (nil? (g/backdrop (os {:id "f" :kind :frame :x 0 :y 0 :w 300 :h 300 :z 0} text) text)) "frames are unfilled")))
+    (is (nil? (g/backdrop (os {:id "f" :kind :frame :x 0 :y 0 :w 300 :h 300 :z 0} text) text)) "frames are unfilled")
+    (let [box {:id "b" :kind :counter :x 0 :y 0 :w 300 :h 300 :z 0}]
+      (is (nil? (g/backdrop (os box text) text)) "an unfilled box is see-through")
+      (is (= "b" (:id (g/backdrop (os (assoc box :fill "#000000") text) text))) "a filled box is behind it"))))
 
 (deftest handles-and-resize
   (let [o {:x 0 :y 0 :w 100 :h 50}]

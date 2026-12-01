@@ -40,7 +40,7 @@ gets the whole object dropped.
 | `:x :y :w :h` | numbers, world pixels; y grows downwards; every kind but `:connection` needs all four to be drawn (the app's own minimum is 20×20) |
 | `:z` | number: stacking within a layer, higher on top |
 | `:text` | string (`:text`, `:sticky`); `\n` breaks lines |
-| `:fill` | `"#rrggbb"` (`:shape`, `:sticky`, `:dot`); nil, or left out, is no fill on a shape and the default colour on the others |
+| `:fill` | `"#rrggbb"` (`:shape`, `:sticky`, `:dot`, `:counter`, `:scale-x`, `:scale-xy`); nil, or left out, is no fill on a shape or box and the default colour on the others |
 | `:color` | text colour `"#rrggbb"` (`:text`, `:sticky`); leave out for automatic |
 | `:shape` | `:rect :circle :star :arrow` (`:shape`) |
 | `:side` | `:top :bottom :left :right`: where a counter or scale shows its number, outside the box (default bottom) |
@@ -63,7 +63,7 @@ The kinds, with the size the app gives them:
 | `:image` | the picture, stretched to the box | its own |
 | `:connection` | straight line with an arrowhead, from `:from`'s center to `:to`'s edge; no `:x :y :w :h` | — |
 | `:dot` | filled circle (default `#e57373`), the thing people vote with | 24×24 |
-| `:counter` | outlined box showing how many dots have their center in it | 300×200 |
+| `:counter` | outlined box showing how many dots have their center in it; optional fill, like the scales | 300×200 |
 | `:scale-x` | box with a 0–10 axis along the bottom; shows the dots' average x (`Ø 3.7`) | 500×160 |
 | `:scale-xy` | box with 0–10 axes, y counting up; shows the average x and y | 400×400 |
 
@@ -91,7 +91,7 @@ pick: `#fff176` yellow, `#ffb74d` orange, `#e57373` red, `#81c784` green,
 - **Connections** run from the center of `:from` to the edge of `:to` and
   draw under both, so only the gap between them shows: leave 40 px or more.
 - **Text colour** is automatic: dark or white to suit a sticky's fill, or
-  the sticky or filled shape behind a `:text`, else the theme's (dark on
+  the sticky, filled shape or filled box behind a `:text`, else the theme's (dark on
   light themes, light on dark). Set `:color` only for emphasis.
 - **The first view** shows world (0, 0) at the screen's top-left at 100%,
   under the session bar and the list of who is on the board. Start content

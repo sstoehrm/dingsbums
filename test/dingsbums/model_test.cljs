@@ -207,7 +207,10 @@
         box {:id "m" :kind :counter :x 0 :y 0 :w 100 :h 100 :z 1}
         os {"d" dot "m" box "a" a}]
     (is (= m/dot-fill (:fill dot)))
-    (is (= {"d" (assoc dot :fill "#64b5f6")} (m/fill-changes os #{"d" "m"} "#64b5f6")) "dots take a fill, boxes don't")
+    (is (= {"d" (assoc dot :fill "#64b5f6") "m" (assoc box :fill "#64b5f6")} (m/fill-changes os #{"d" "m"} "#64b5f6"))
+        "dots and boxes take a fill")
+    (is (nil? (:fill box)) "a box has none to begin with")
+    (is (= {"m" (assoc box :fill nil)} (m/fill-changes (assoc-in os ["m" :fill] "#64b5f6") #{"m"} nil)) "a box goes back to none")
     (is (= {} (m/fill-changes os #{"d"} nil)) "a dot keeps a fill")
     (is (= {"m" (assoc box :side :left)} (m/side-changes os #{"m" "a" "d"} :left)) "only boxes have a side")
     (is (= {} (m/side-changes (assoc-in os ["m" :locked?] true) #{"m"} :left)) "locked")

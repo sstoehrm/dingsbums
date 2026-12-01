@@ -375,6 +375,12 @@
     (let [box {:id "m" :kind :counter :x 0 :y 0 :w 100 :h 100 :z 1}
           fx (ev/selection-side (assoc db :objects {"m" box} :selection #{"m"}) :top)]
       (is (= [[:op/upsert [(assoc box :side :top)]]] (:tube/send fx)) "the side of a box"))
+    (let [box {:id "m" :kind :scale-x :x 0 :y 0 :w 100 :h 100 :z 1}
+          db (assoc db :objects {"m" box} :selection #{"m"})
+          filled (ev/selection-fill db "#81c784")]
+      (is (= [[:op/upsert [(assoc box :fill "#81c784")]]] (:tube/send filled)) "the fill of a box")
+      (is (= [[:op/upsert [(assoc box :fill nil)]]] (:tube/send (ev/selection-fill (:db filled) nil))) "and none again")
+      (is (empty? (:tube/send (ev/selection-fill (assoc-in db [:objects "m" :locked?] true) "#81c784"))) "locked"))
     (let [fx (ev/selection-layer (assoc db :selection #{"a"}) :front)]
       (is (= ["b" "a"] (mapv :id (geom/draw-order (get-in fx [:db :objects])))))
       (is (= [[:op/upsert [(assoc sticky :z 3)]]] (:tube/send fx)))
