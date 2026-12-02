@@ -219,7 +219,7 @@
     (set! (.-font ctx) (str (* 0.62 h) font))
     (set! (.-textAlign ctx) "left")
     (set! (.-textBaseline ctx) "middle")
-    (.fillText ctx (str (get o dir)) (+ x (* 1.0 h)) (+ y (/ h 2)) (- w (* 1.1 h)))
+    (.fillText ctx (str (ops/tally o dir)) (+ x (* 1.0 h)) (+ y (/ h 2)) (- w (* 1.1 h)))
     (.restore ctx)))
 
 (defn- hairline-if-blends!

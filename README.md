@@ -50,9 +50,11 @@ can't think of right now. That's what a whiteboard is full of.
   the box, or above, left or right, picked in the toolbar above it. A box is
   transparent until you pick a fill for it in the toolbar.
 - Likes and dislikes on sticky notes: select notes and press the thumbs up or
-  down in the toolbar above them, as often as you like. A note shows its
-  counts in its corner once it has any, for everyone. Votes aren't undone,
-  and a locked note still takes them.
+  down in the toolbar above them. Each person (each browser) has one vote per
+  note: the other thumb switches it, the same thumb again takes it back, and
+  the thumb shows as pressed while it is yours on every selected note. A note
+  shows its counts in its corner once it has any, for everyone. Votes aren't
+  undone, and a locked note still takes them.
 - A timer for timeboxing, one per board. The stopwatch at the bottom right
   shows or hides its window (hidden to begin with; this browser remembers
   it), and a dot on the stopwatch says it is running while hidden. Type the
@@ -180,7 +182,8 @@ Packing a board needs babashka and the dingsbums jar, which
 `dingsbums.jar` from the [releases](https://github.com/sstoehrm/dingsbums/releases)
 works too; in a checkout the skill uses `src/`). Dots, counting boxes and
 scales need a release newer than v0.3.0, and sticky votes, owners and
-hidden votes v0.6.0 or newer, for packing and on the server you import into.
+hidden votes v0.6.0 or newer, and who voted on a sticky note (`:votes`)
+v0.9.0 or newer, for packing and on the server you import into.
 
 ## Development
 
@@ -224,9 +227,9 @@ except your name in the history. The board keeps, per element, who changed it an
 time of each change); that history lasts as long as the board and goes into an
 export, so whoever gets an exported file sees those names and times too.
 Your browser keeps your name, theme, hand-mode, mark and timer choices in its local
-storage, and a random voter id that tells your dots and sticky notes from
-others' (it goes with each one you place, and into an export); nothing else
-is stored. Whoever runs the server, and any reverse proxy in front of it, can log
+storage, and a random voter id that tells your dots, sticky notes and votes
+from others' (it goes with each one you place and each like or dislike you
+give, and into an export); nothing else is stored. Whoever runs the server, and any reverse proxy in front of it, can log
 visitors' IP addresses; that is their setup, not dingsbums's.
 
 ## Security

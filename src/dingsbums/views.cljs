@@ -294,7 +294,7 @@
           [:time {:dateTime (.toISOString (js/Date. at))} (events/format-time at now)]]))]))
 
 (defc selection-toolbar [] [sel [:selection] objects [:objects] cam [:camera] drag [:drag] editing [:editing]
-                            sel-menu [:sel-menu] viewport [:viewport]
+                            sel-menu [:sel-menu] viewport [:viewport] voter [:voter]
                             vw (first viewport)
                             menu (events/open-menu sel-menu sel)
                             os (vec (keep #(get objects %) sel))
@@ -315,6 +315,8 @@
                             ;; Hide while any unlocked box among them shows its votes
                             hide? (boolean (some #(not (or (:locked? %) (:hidden? %))) boxes))
                             stickies? (boolean (and (seq os) (every? #(= :sticky (:kind %)) os)))
+                            liked? (events/voted? {:objects objects :selection sel :voter voter} :up)
+                            disliked? (events/voted? {:objects objects :selection sel :voter voter} :down)
                             texts? (boolean (and (seq os) (every? #(model/text-kinds (:kind %)) os)))
                             text-colors (set (map :color os))
                             locked? (boolean (and (seq os) (every? :locked? os)))
@@ -361,10 +363,12 @@
              :title (if hide? "Hide the votes: each person sees only their own dots in it until revealed"
                         "Reveal the votes: everyone sees all dots and the result")}
     (if hide? "Hide" "Reveal")]
-   [:button {:hidden (not stickies?) :title "Like: one more for each selected sticky note, as often as you like"
+   [:button {:hidden (not stickies?) :class (when liked? "active") :aria-pressed liked?
+             :title (if liked? "Like: take back your like" "Like: your one vote on each selected sticky note")
              :aria-label "Like" :on-click [:selection/vote :up]}
     (icons :like)]
-   [:button {:hidden (not stickies?) :title "Dislike: one more for each selected sticky note, as often as you like"
+   [:button {:hidden (not stickies?) :class (when disliked? "active") :aria-pressed disliked?
+             :title (if disliked? "Dislike: take back your dislike" "Dislike: your one vote on each selected sticky note")
              :aria-label "Dislike" :on-click [:selection/vote :down]}
     (icons :dislike)]
    [:span.menu {:hidden locked?}

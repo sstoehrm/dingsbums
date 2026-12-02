@@ -10,10 +10,19 @@
   [s]
   (boolean (and (string? s) (re-matches #"[A-Za-z0-9_-]{1,64}" s))))
 
+(def max-votes "The most voters a sticky keeps." 10000)
+
+(defn- votes?
+  "m is a sticky's :votes: {voter-id :up-or-:down}, at most max-votes."
+  [m]
+  (and (map? m) (<= (count m) max-votes) (every? (fn [[k v]] (and (id? k) (#{:up :down} v))) m)))
+
 (def ^:private field-ok
   "Every key an object may have, with the check its value must pass. A dot's
   or sticky's :owner is the voter id of the browser that placed it; a
-  measuring box with :hidden? true shows each viewer only their own dots in it."
+  measuring box with :hidden? true shows each viewer only their own dots in it.
+  A sticky's :votes are who liked (:up) or disliked (:down) it, one vote each;
+  :up and :down count the votes from before voters were kept."
   {:id id?
    :kind #{:text :frame :shape :sticky :image :connection :dot :counter :scale-x :scale-xy}
    :shape #{:circle :rect :star :arrow}
@@ -22,9 +31,15 @@
    :fill #(or (nil? %) (string? %))
    :text string? :color string? :src string? :from string? :to string? :group string?
    :locked? boolean? :owner id? :hidden? boolean?
-   :up nat-int? :down nat-int?})
+   :up nat-int? :down nat-int? :votes votes?})
 
-(def vote-keys "A sticky's vote counts: they change only by :op/vote." [:up :down])
+(def vote-keys "A sticky's votes: they change only by :op/vote." [:up :down :votes])
+
+(defn tally
+  "How many like (:up) or dislike (:down) sticky o: one per voter, plus those
+  from before voters were kept."
+  [o dir]
+  (+ (get o dir 0) (count (filter #(= dir %) (vals (:votes o))))))
 
 (defn valid-object?
   "o is a board object: an :id (1–64 of [A-Za-z0-9_-]) and a known :kind, only
@@ -41,8 +56,8 @@
 
 (defn upsert
   "objects with each valid obj of objs put under its :id; invalid ones are
-  skipped. One already there keeps its vote counts: a vote sent meanwhile
-  would be lost."
+  skipped. One already there keeps its votes: a vote sent meanwhile would be
+  lost, and they change only by :op/vote."
   [objects objs]
   (reduce (fn [m o]
             (if (valid-object? o)
@@ -53,10 +68,14 @@
           objects objs))
 
 (defn vote
-  "objects with one more vote, dir :up or :down, on sticky id; anything else as it is."
-  [objects [id dir]]
-  (if (= :sticky (:kind (get objects id)))
-    (update-in objects [id dir] (fnil inc 0))
+  "objects with voter's vote on sticky id set to dir, :up or :down, or taken
+  back (nil): one vote per voter, max-votes voters. Anything else as it is."
+  [objects [id dir voter]]
+  (if (and (= :sticky (:kind (get objects id)))
+           (let [vs (get-in objects [id :votes])] (or (contains? vs voter) (< (count vs) max-votes))))
+    (update objects id (fn [o]
+                         (let [vs (if dir (assoc (:votes o) voter dir) (dissoc (:votes o) voter))]
+                           (if (seq vs) (assoc o :votes vs) (dissoc o :votes)))))
     objects))
 
 (defn cascade-ids
@@ -79,14 +98,15 @@
 
 (defn op?
   "ev is a well-formed [:op/upsert [obj ...]], [:op/patch [patch ...]], [:op/delete [id ...]]
-  or [:op/vote [id dir]] (dir :up or :down)."
+  or [:op/vote [id dir voter]] (dir :up, :down or nil, voter a voter id)."
   [ev]
   (and (vector? ev) (= 2 (count ev)) (sequential? (second ev))
        (case (first ev)
          :op/upsert (every? valid-object? (second ev))
          :op/patch (every? valid-patch? (second ev))
          :op/delete (every? string? (second ev))
-         :op/vote (let [[id dir :as v] (second ev)] (and (= 2 (count v)) (string? id) (contains? #{:up :down} dir)))
+         :op/vote (let [[id dir voter :as v] (second ev)]
+                    (and (= 3 (count v)) (string? id) (contains? #{:up :down nil} dir) (id? voter)))
          false)))
 
 (def max-duration "The longest the timer can be set to, in ms: a day." (* 24 60 60 1000))

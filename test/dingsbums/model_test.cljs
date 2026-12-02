@@ -272,8 +272,9 @@
 
 (deftest undo-and-redo-keep-votes
   (let [[db2] (m/commit db {"a" (assoc a :text "y")})
-        db2 (assoc-in db2 [:objects "a" :up] 4)
-        [db3 ops] (m/undo db2)]
-    (is (= (assoc a :up 4) (get-in db3 [:objects "a"])))
-    (is (= [[:op/upsert [(assoc a :up 4)]]] ops))
-    (is (= (assoc a :text "y" :up 4) (get-in (first (m/redo db3)) [:objects "a"])))))
+        db2 (update-in db2 [:objects "a"] assoc :up 4 :votes {"v1" :down})
+        [db3 ops] (m/undo db2)
+        voted (assoc a :up 4 :votes {"v1" :down})]
+    (is (= voted (get-in db3 [:objects "a"])))
+    (is (= [[:op/upsert [voted]]] ops))
+    (is (= (assoc voted :text "y") (get-in (first (m/redo db3)) [:objects "a"])))))

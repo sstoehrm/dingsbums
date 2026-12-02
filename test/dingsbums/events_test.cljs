@@ -813,33 +813,49 @@
       (is (= 1000 (get-in (ev/timer-received db running) [:db :now]))))))
 
 (deftest sticky-reactions
-  (let [db (assoc with-objs :online? true :selection #{"a"})]
-    (testing "Like or Dislike in the toolbar counts one for everyone on each selected sticky"
+  (let [db (assoc with-objs :online? true :selection #{"a"} :voter "me")
+        votes #(get-in % [:db :objects "a" :votes])]
+    (testing "Like or Dislike in the toolbar is my one vote on each selected sticky, for everyone"
       (let [fx (ev/selection-vote db :up)]
-        (is (= 1 (get-in fx [:db :objects "a" :up])))
-        (is (= [[:op/vote ["a" :up]]] (:tube/send fx)))
+        (is (= {"me" :up} (votes fx)))
+        (is (= [[:op/vote ["a" :up "me"]]] (:tube/send fx)))
         (is (= #{"a"} (get-in fx [:db :selection])) "it stays selected")
         (is (= [] (get-in fx [:db :history :undo])) "not undone: a vote is a vote")
-        (is (= 1 (get-in (ev/selection-vote (:db fx) :down) [:db :objects "a" :down])))
-        (is (= 2 (get-in (ev/selection-vote (:db fx) :up) [:db :objects "a" :up])) "as often as you like")))
+        (is (= {"me" :down} (votes (ev/selection-vote (:db fx) :down))) "the other one switches it")
+        (let [again (ev/selection-vote (:db fx) :up)]
+          (is (nil? (votes again)) "the same again takes it back")
+          (is (= [[:op/vote ["a" nil "me"]]] (:tube/send again))))))
+    (testing "the others' votes stay"
+      (let [theirs (assoc-in db [:objects "a" :votes] {"you" :up})]
+        (is (= {"you" :up "me" :up} (votes (ev/selection-vote theirs :up))))
+        (is (= {"you" :up} (votes (ev/selection-vote (:db (ev/selection-vote theirs :up)) :up))))))
     (testing "several stickies at once"
       (let [two (-> db (assoc-in [:objects "c"] (assoc sticky :id "c" :x 300)) (assoc :selection #{"a" "c"}))
             fx (ev/selection-vote two :down)]
-        (is (= [1 1] (map #(get-in fx [:db :objects % :down]) ["a" "c"])))
-        (is (= #{[:op/vote ["a" :down]] [:op/vote ["c" :down]]} (set (:tube/send fx))))))
+        (is (= [{"me" :down} {"me" :down}] (map #(get-in fx [:db :objects % :votes]) ["a" "c"])))
+        (is (= #{[:op/vote ["a" :down "me"]] [:op/vote ["c" :down "me"]]} (set (:tube/send fx))))
+        (testing "taken back only when I voted so on all of them; else given to those without it"
+          (let [half (assoc-in two [:objects "a" :votes] {"me" :down})
+                fx (ev/selection-vote half :down)]
+            (is (= [[:op/vote ["c" :down "me"]]] (:tube/send fx)))
+            (is (= [nil nil] (map #(get-in (ev/selection-vote (:db fx) :down) [:db :objects % :votes]) ["a" "c"])))))))
     (testing "on a locked note too"
-      (is (= 1 (get-in (ev/selection-vote (assoc-in db [:objects "a" :locked?] true) :up) [:db :objects "a" :up]))))
+      (is (= {"me" :up} (get-in (ev/selection-vote (assoc-in db [:objects "a" :locked?] true) :up) [:db :objects "a" :votes]))))
     (testing "only stickies take them"
       (is (nil? (ev/selection-vote (assoc db :selection #{"b"}) :up)))
       (is (nil? (ev/selection-vote (assoc db :selection #{"a" "b"}) :up)) "the toolbar offers them for stickies only")
       (is (nil? (ev/selection-vote (assoc db :selection #{}) :up))))
+    (testing "which of the selected I voted so"
+      (is (false? (ev/voted? db :up)))
+      (is (true? (ev/voted? (assoc-in db [:objects "a" :votes] {"me" :up}) :up)))
+      (is (false? (ev/voted? (assoc-in db [:objects "a" :votes] {"you" :up}) :up))))
     (testing "a click on the note, where the buttons were, selects it"
       (is (= #{"a"} (get-in (ev/pointer-down (assoc db :selection #{}) (pe 90 90)) [:db :selection]))))
     (testing "the others' votes"
-      (is (= 1 (get-in (ev/remote-vote db ["a" :down]) [:db :objects "a" :down]))))
+      (is (= {"you" :down} (get-in (ev/remote-vote db ["a" :down "you"]) [:db :objects "a" :votes]))))
     (testing "copies start without votes"
-      (is (not-any? :up (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1)])))))
-    (is (= ["liked" "disliked"] (map ev/log-label [:voted-up :voted-down])))))
+      (is (not-any? #(some % [:up :down :votes]) (objects-of (ev/paste-objects board [(assoc sticky :up 3 :down 1 :votes {"me" :up})])))))
+    (is (= ["liked" "disliked" "took back a vote"] (map ev/log-label [:voted-up :voted-down :unvoted])))))
 
 (deftest showing-the-timer
   (is (false? (:timer? ev/initial-db)) "hidden unless shown")

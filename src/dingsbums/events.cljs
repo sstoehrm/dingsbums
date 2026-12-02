@@ -229,7 +229,7 @@
   {:created "created" :restored "restored" :edited "changed the text" :filled "changed the fill"
    :coloured "changed the text colour" :locked "locked" :unlocked "unlocked" :grouped "grouped"
    :ungrouped "ungrouped" :reordered "changed the order" :moved "moved" :resized "resized"
-   :changed "changed" :deleted "deleted" :voted-up "liked" :voted-down "disliked"
+   :changed "changed" :deleted "deleted" :voted-up "liked" :voted-down "disliked" :unvoted "took back a vote"
    :hid "hid the votes" :revealed "revealed the votes"})
 
 (defn log-label [what] (log-labels what (name what)))
@@ -595,14 +595,30 @@
   [db hidden?]
   (change-selection db model/hide-changes hidden?))
 
+(defn- selected-stickies
+  "The selected objects when every one of them is a sticky, else nil."
+  [db]
+  (let [os (keep #(get (:objects db) %) (:selection db))]
+    (when (and (seq os) (every? #(= :sticky (:kind %)) os)) os)))
+
+(defn voted?
+  "I (my voter id) like (:up) or dislike (:down) every selected sticky."
+  [db dir]
+  (boolean (when-let [os (selected-stickies db)]
+             (and (:voter db) (every? #(= dir (get-in % [:votes (:voter db)])) os)))))
+
 (defn selection-vote
-  "Likes (:up) or dislikes (:down) the selected stickies, one each, for everyone,
-  as often as you like; locked ones too. Nothing to undo. Only when everything
+  "My one vote on each selected sticky, for everyone; locked ones too: like
+  (:up) or dislike (:down), switching one I gave the other way. When I gave it
+  to all of them already, takes it back. Nothing to undo. Only when everything
   selected is a sticky, as the toolbar offers it then."
   [db dir]
-  (let [os (keep #(get (:objects db) %) (:selection db))]
-    (when (and (seq os) (every? #(= :sticky (:kind %)) os))
-      (let [vs (map (fn [o] [(:id o) dir]) os)]
+  (when-let [os (selected-stickies db)]
+    (let [me (:voter db)
+          vs (if (voted? db dir)
+               (map (fn [o] [(:id o) nil me]) os)
+               (keep (fn [o] (when (not= dir (get-in o [:votes me])) [(:id o) dir me])) os))]
+      (when me
         (with-ops (reduce #(update %1 :objects ops/vote %2) db vs) (mapv #(vector :op/vote %) vs))))))
 
 (defn open-menu
