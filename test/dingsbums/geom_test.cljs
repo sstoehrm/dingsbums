@@ -186,6 +186,8 @@
     (testing "a badge per reaction it has, in the bottom right corner, likes left of dislikes"
       (is (= [:up] (keys (g/vote-badges (assoc s :up 2)))))
       (is (= [:down] (keys (g/vote-badges (assoc s :down 1)))))
+      (is (= #{:up :down} (set (keys (g/vote-badges (assoc s :votes {"v1" :up "v2" :down}))))) "one per voter")
+      (is (= (g/vote-badges (assoc s :up 2)) (g/vote-badges (assoc s :votes {"v1" :up "v2" :up}))) "counted alike")
       (let [v (assoc s :up 2 :down 1)
             {:keys [up down]} (g/vote-badges v)]
         (is (< (+ (:x up) (:w up)) (:x down)))

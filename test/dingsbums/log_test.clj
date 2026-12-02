@@ -37,9 +37,15 @@
       "the connections go with it"))
 
 (deftest what-a-vote-did
-  (is (= [:voted-up] (whats objs {} [:op/vote ["a" :up]])))
-  (is (= [:voted-down] (whats objs {} [:op/vote ["a" :down]])))
-  (is (= [] (whats objs {} [:op/vote ["b" :up]])) "not a sticky: nothing happened"))
+  (is (= [:voted-up] (whats objs {} [:op/vote ["a" :up "v1"]])))
+  (is (= [:voted-down] (whats objs {} [:op/vote ["a" :down "v1"]])))
+  (let [liked (assoc objs "a" (assoc a :votes {"v1" :up}))]
+    (is (= [:voted-down] (whats liked {} [:op/vote ["a" :down "v1"]])) "switched")
+    (is (= [:unvoted] (whats liked {} [:op/vote ["a" nil "v1"]])) "taken back")
+    (is (= [] (whats liked {} [:op/vote ["a" :up "v1"]])) "the same again: nothing happened")
+    (is (= [:voted-up] (whats liked {} [:op/vote ["a" :up "v2"]])) "someone else"))
+  (is (= [] (whats objs {} [:op/vote ["a" nil "v1"]])) "no vote to take back")
+  (is (= [] (whats objs {} [:op/vote ["b" :up "v1"]])) "not a sticky: nothing happened"))
 
 (deftest repeats-are-left-out-for-a-minute
   (let [lg (log/add {} (log/entries objs {} [:op/patch [{:id "a" :x 5}]] "Ada" 1000))]

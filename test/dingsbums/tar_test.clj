@@ -44,6 +44,11 @@
   (is (= {"t" (log "t")} (:log (tar/import-session (tar/export-session objects (assoc log "gone" (log "t"))))))
       "only the log of objects on the board"))
 
+(deftest votes-round-trip
+  (let [s {"s" {:id "s" :kind :sticky :x 0 :y 0 :w 200 :h 200 :votes {"v1" :up "v2" :down} :up 3}}]
+    (is (= s (:objects (tar/import-session (tar/export-session s))))
+        "who voted what, and counts from before voters were kept")))
+
 (deftest import-drops-invalid-objects
   (let [t (tar/write-tar [["session.edn" (utf8 (pr-str {:version 1 :objects {"ok" {:id "ok" :kind :text}
                                                                               "bad" {:kind :text}

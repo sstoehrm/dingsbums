@@ -48,7 +48,8 @@ gets the whole object dropped.
 | `:src` | `"images/<id>.png"` (file in the tar) or a `data:` URL (`:image`) |
 | `:group` | any string; objects sharing it select and move together |
 | `:locked?` | `true`: can't be moved, edited or deleted until unlocked |
-| `:up :down` | whole numbers ≥ 0: a `:sticky`'s likes and dislikes (leave out for none) |
+| `:votes` | map from voter id (a string, like `:id`) to `:up` or `:down` (`:sticky`): who likes or dislikes it, one vote each; leave it out for none |
+| `:up :down` | whole numbers ≥ 0 (`:sticky`): likes and dislikes from before votes had voters, counted on top of `:votes`; leave out for none |
 | `:owner` | string, like `:id` (`:dot`, `:sticky`): the voter id of the browser that placed it; leave it out, and it is nobody's |
 | `:hidden?` | `true` (`:counter :scale-x :scale-xy`): a hidden vote; each person sees only their own dots in it, and dots without `:owner` no one, until it is revealed |
 
@@ -158,7 +159,8 @@ rather than by hand.
    https://github.com/sstoehrm/dingsbums/releases/latest/download/dingsbums.jar`.
    Releases up to v0.3.0 don't know `:dot`, `:counter`, `:scale-x` and
    `:scale-xy`, and releases before v0.6.0 don't know `:up`, `:down`,
-   `:owner` and `:hidden?`: pack then reports those objects dropped, and so
+   `:owner` and `:hidden?`, and releases before v0.9.0 don't know `:votes`:
+   pack then reports those objects dropped, and so
    would a server that old. Say so rather than pack without them.
 
    It writes the tar (default `<folder>/board.tar`), then reads it back

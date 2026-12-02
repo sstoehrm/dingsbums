@@ -2,7 +2,8 @@
   "Pure geometry in world coordinates: camera transforms, hit-testing, handles,
   resize, rectangles, shapes and text fitting. A camera is {:x :y :zoom}:
   screen = (world - cam) * zoom."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [dingsbums.ops :as ops]))
 
 (def min-size 20)
 (def min-zoom 0.1)
@@ -109,19 +110,19 @@
   in its bottom right corner in proportion to it, only for those it has. Kept
   inside a narrow note by shrinking them."
   [{:keys [x y w h] :as o}]
-  (let [dirs (filter #(pos? (get o % 0)) [:up :down])]
+  (let [dirs (filter #(pos? (ops/tally o %)) [:up :down])]
     (if (empty? dirs)
       {}
       (let [s0 (vote-size o)
             room (- w (* 0.4 s0 (inc (count dirs))))
-            need (reduce + (map #(badge-width s0 (get o %)) dirs))
+            need (reduce + (map #(badge-width s0 (ops/tally o %)) dirs))
             s (if (> need room) (* s0 (/ room need)) s0)
             gap (* 0.4 s0)
             by (- (+ y h) gap s)]
         (loop [[d & more] (reverse dirs) right (- (+ x w) gap) acc {}]
           (if-not d
             acc
-            (let [bw (badge-width s (get o d))]
+            (let [bw (badge-width s (ops/tally o d))]
               (recur more (- right bw gap) (assoc acc d {:x (- right bw) :y by :w bw :h s})))))))))
 
 (defn text-rect

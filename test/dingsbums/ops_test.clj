@@ -111,25 +111,49 @@
   (is (not (ops/timer? nil))))
 
 (deftest sticky-votes
-  (is (ops/valid-object? (assoc a :up 3 :down 0)))
+  (is (ops/valid-object? (assoc a :up 3 :down 0)) "counts from before votes had voters")
   (doseq [bad [-1 1.5 ##NaN "3"]]
     (is (not (ops/valid-object? (assoc a :up bad))) (pr-str bad)))
-  (testing "a vote adds one, to stickies only"
-    (is (= 1 (get-in (ops/vote objs ["a" :up]) ["a" :up])))
-    (is (= 3 (get-in (ops/vote {"a" (assoc a :down 2)} ["a" :down]) ["a" :down])))
-    (is (= objs (ops/vote objs ["b" :up])) "not a sticky")
-    (is (= objs (ops/vote objs ["gone" :up]))))
-  (testing "the op"
-    (is (ops/op? [:op/vote ["a" :up]]))
-    (is (ops/op? [:op/vote ["a" :down]]))
-    (is (not (ops/op? [:op/vote ["a" :sideways]])))
+  (is (ops/valid-object? (assoc a :votes {"v1" :up "v2" :down})))
+  (doseq [bad [{"v1" :sideways} {"v 1" :up} {1 :up} {"v1" nil} ["v1" :up] (zipmap (map str (range 10001)) (repeat :up))]]
+    (is (not (ops/valid-object? (assoc a :votes bad))) (pr-str (take 2 bad))))
+  (testing "one vote per voter: set, switched or taken back, on stickies only"
+    (is (= {"v1" :up} (get-in (ops/vote objs ["a" :up "v1"]) ["a" :votes])))
+    (is (= {"v1" :up} (get-in (-> objs (ops/vote ["a" :up "v1"]) (ops/vote ["a" :up "v1"])) ["a" :votes])) "again: still one")
+    (is (= {"v1" :up "v2" :up} (get-in (-> objs (ops/vote ["a" :up "v1"]) (ops/vote ["a" :up "v2"])) ["a" :votes])))
+    (is (= {"v1" :down} (get-in (-> objs (ops/vote ["a" :up "v1"]) (ops/vote ["a" :down "v1"])) ["a" :votes])) "switched")
+    (is (= a (get (-> objs (ops/vote ["a" :up "v1"]) (ops/vote ["a" nil "v1"])) "a")) "taken back, the last one: no :votes")
+    (is (= {"v2" :down} (get-in (-> objs (ops/vote ["a" :up "v1"]) (ops/vote ["a" :down "v2"]) (ops/vote ["a" nil "v1"]))
+                                ["a" :votes])))
+    (let [full {"a" (assoc a :votes (zipmap (map #(str "v" %) (range ops/max-votes)) (repeat :up)))}]
+      (is (= full (ops/vote full ["a" :up "new"])) "full: no one new")
+      (is (= :down (get-in (ops/vote full ["a" :down "v1"]) ["a" :votes "v1"])) "full: switching still works")
+      (is (= (dec ops/max-votes) (count (get-in (ops/vote full ["a" nil "v1"]) ["a" :votes]))) "and taking back")
+      (is (ops/valid-object? (get (ops/vote full ["a" :up "new"]) "a"))))
+    (is (= objs (ops/vote objs ["b" :up "v1"])) "not a sticky")
+    (is (= objs (ops/vote objs ["gone" :up "v1"]))))
+  (testing "counts: one per voter, plus those from before voters were kept"
+    (let [o (assoc a :votes {"v1" :up "v2" :up "v3" :down} :up 2)]
+      (is (= 4 (ops/tally o :up)))
+      (is (= 1 (ops/tally o :down)))
+      (is (= 0 (ops/tally a :up)))))
+  (testing "the op: a note, :up, :down or nil (none), and the voter"
+    (is (ops/op? [:op/vote ["a" :up "v1"]]))
+    (is (ops/op? [:op/vote ["a" :down "v1"]]))
+    (is (ops/op? [:op/vote ["a" nil "v1"]]))
+    (is (not (ops/op? [:op/vote ["a" :up]])) "no voter: an older client's count, not taken")
+    (is (not (ops/op? [:op/vote ["a" :up "v 1"]])) "not a voter id")
+    (is (not (ops/op? [:op/vote ["a" :sideways "v1"]])))
     (is (not (ops/op? [:op/vote ["a"]])))
-    (is (not (ops/op? [:op/vote [1 :up]]))))
-  (testing "votes change only by votes: an upsert keeps the counts there are"
-    (let [voted {"a" (assoc a :up 5 :down 1)}]
-      (is (= (assoc a :text "new" :up 5 :down 1) (get (ops/upsert voted [(assoc a :text "new")]) "a")))
-      (is (= (assoc a :up 5 :down 1) (get (ops/upsert voted [(assoc a :up 2)]) "a")) "a stale count")
-      (is (= (assoc a :up 2) (get (ops/upsert {} [(assoc a :up 2)]) "a")) "a new one (an undone delete) brings its own"))))
+    (is (not (ops/op? [:op/vote [1 :up "v1"]]))))
+  (testing "votes change only by votes: an upsert keeps the votes there are"
+    (let [voted {"a" (assoc a :up 5 :votes {"v1" :down})}]
+      (is (= (assoc a :text "new" :up 5 :votes {"v1" :down}) (get (ops/upsert voted [(assoc a :text "new")]) "a")))
+      (is (= (assoc a :up 5 :votes {"v1" :down}) (get (ops/upsert voted [(assoc a :up 2 :votes {"v1" :up "v9" :up})]) "a"))
+          "stale or made-up votes")
+      (is (= (get voted "a") (get (ops/upsert voted [a]) "a")) "none")
+      (is (= (assoc a :votes {"v1" :up}) (get (ops/upsert {} [(assoc a :votes {"v1" :up})]) "a"))
+          "a new one (an undone delete) brings its own"))))
 
 (deftest dots-have-an-owner-and-boxes-can-be-hidden
   (is (ops/valid-object? {:id "d" :kind :dot :owner "0b6e1c2a-4f5d-4e7a-9a43-1f2b3c4d5e6f"}))
